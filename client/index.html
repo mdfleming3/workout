@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#212121" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Workout">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'">
+  <title>Workout</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <style>
+/* Styles copied from Daybook (client/css/app.css), plus a few rows for the workout form. */
+:root {
+  --bg: #ffffff; --surface: #f4f4f4; --line: #e5e5e5; --text: #0d0d0d; --muted: #6b6b6b;
+  --primary: #0d0d0d; --primary-ink: #ffffff; --warn: #b45309; --danger: #dc2626; --ok: #10a37f;
+  --radius: 16px;
+  --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #212121; --surface: #2f2f2f; --line: #3a3a3a; --text: #ececec;
+    --muted: #9b9b9b; --primary: #ececec; --primary-ink: #0d0d0d; --warn: #f59e0b;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 var(--sans);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) calc(64px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--text); text-decoration: none; }
+h1 { font: 600 1.5rem/1.3 var(--sans); letter-spacing: -0.01em; margin: 0.8rem 0 1.1rem; }
+h2 { font-size: 1rem; font-weight: 600; margin: 0 0 0.25rem; }
+.section-head { margin: 1.6rem 0 0.4rem; color: var(--muted); font-size: 0.8rem; font-weight: 500; }
+p { margin: 0.4rem 0; }
+.bar {
+  position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
+  padding: 0.6rem 1rem; background: var(--bg);
+}
+main { max-width: 720px; margin: 0 auto; padding: 0.25rem 1rem 2rem; }
+.tabs {
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 5; display: flex; justify-content: center; gap: 0.25rem;
+  background: var(--bg); border-top: 1px solid var(--line);
+  padding: 0.4rem 0.5rem calc(0.4rem + env(safe-area-inset-bottom));
+}
+.tabs a { flex: 0 1 8rem; text-align: center; padding: 0.5rem 0; color: var(--muted); font-size: 0.9rem; border-radius: 999px; }
+.tabs a.on { color: var(--text); background: var(--surface); font-weight: 600; }
+.card { background: var(--surface); border-radius: var(--radius); padding: 1rem; margin: 0 0 1rem; }
+.row { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.6rem; }
+.row.gap { gap: 0.6rem; }
+.grow { flex: 1; }
+textarea, input[type="text"], input[type="url"], select {
+  width: 100%; font: 16px/1.6 var(--sans); color: var(--text); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 12px; padding: 0.7rem 0.85rem;
+}
+textarea:focus, input:focus, select:focus { outline: none; border-color: var(--muted); }
+button, .button {
+  display: inline-block; font: 500 0.95rem var(--sans); color: var(--text); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 999px; padding: 0.65rem 1.1rem; text-align: center; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+button.primary { background: var(--primary); color: var(--primary-ink); border-color: var(--primary); }
+button:disabled { opacity: 0.4; }
+button.wide { display: block; width: 100%; margin: 0.6rem 0; }
+.field { display: block; margin: 1rem 0; font-size: 0.85rem; color: var(--muted); }
+.field > input, .field > select { margin-top: 0.35rem; color: var(--text); }
+.muted { color: var(--muted); }
+.small { font-size: 0.85rem; }
+.block { display: block; }
+.error { color: var(--danger); }
+ul.days { list-style: none; margin: 0; padding: 0; }
+.badge { font-size: 0.72rem; padding: 0.12rem 0.55rem; border-radius: 999px; background: var(--surface); color: var(--ok); }
+.badge.warn { color: var(--warn); }
+#toast {
+  position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(20px);
+  background: var(--primary); color: var(--primary-ink); padding: 0.55rem 1.1rem; border-radius: 999px; font-size: 0.88rem;
+  opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; max-width: 90vw; text-align: center; z-index: 10;
+}
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.banner {
+  display: block; margin: 0.6rem 0 1rem; padding: 0.8rem 1rem; border-radius: var(--radius);
+  background: var(--surface); color: var(--text); font-size: 0.92rem; box-shadow: inset 3px 0 0 var(--warn);
+}
+button.cloud {
+  position: relative; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; padding: 0;
+  border: none; border-radius: 50%; background: transparent; color: var(--muted);
+}
+button.cloud.ok { color: var(--ok); }
+button.cloud.wait { color: var(--warn); }
+button.cloud.bad { color: var(--danger); }
+button.cloud.busy svg { animation: pulse 1s ease-in-out infinite; }
+button.cloud .count {
+  position: absolute; right: 0; bottom: 0.15rem; min-width: 1rem; padding: 0 0.2rem; border-radius: 999px;
+  background: var(--warn); color: #fff; font: 600 0.62rem/1rem var(--sans); text-align: center;
+}
+button.cloud .count:empty { display: none; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+
+/* Workout additions */
+.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--surface); }
+.seg button { border: none; background: transparent; color: var(--muted); padding: 0.35rem 1rem; font-size: 0.88rem; }
+.seg button.on { background: var(--bg); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
+.card.list { padding: 0 1rem; }
+.pattern { padding: 0.85rem 0; border-bottom: 1px solid var(--line); }
+.pattern:last-child { border-bottom: none; }
+.pattern-head { display: flex; align-items: center; gap: 0.6rem; }
+.pattern-head .name { flex: 1; font-weight: 600; }
+.pattern.off { color: var(--muted); opacity: 0.55; }
+.pattern.off .name { font-weight: 500; }
+.pattern.skipped select, .pattern.skipped .nums, .pattern.skipped .ex { opacity: 0.4; }
+.pattern select { margin-top: 0.5rem; padding: 0.55rem 0.75rem; }
+.ex { margin-top: 0.6rem; font-size: 0.92rem; }
+.nums { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 0.5rem; margin-top: 0.5rem; }
+.nums label { font-size: 0.75rem; color: var(--muted); }
+.nums input, input.note { margin-top: 0.2rem; padding: 0.5rem 0.7rem; }
+input.note { margin-top: 0.5rem; font-size: 0.9rem; }
+input[type="checkbox"] { width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--ok); flex: none; }
+.mob-head { margin: 0 0 0.3rem; font-size: 0.8rem; font-weight: 500; color: var(--muted); }
+label.mob { display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0; cursor: pointer; }
+label.mob.done span { text-decoration: line-through; color: var(--muted); }
+ul.days li { border-bottom: 1px solid var(--line); }
+ul.days summary { display: flex; gap: 0.75rem; align-items: center; padding: 0.7rem 0.25rem; cursor: pointer; list-style: none; }
+ul.days summary::-webkit-details-marker { display: none; }
+ul.days .detail { padding: 0 0.25rem 0.8rem; font-size: 0.9rem; }
+ul.days .detail p { margin: 0.2rem 0; }
+  </style>
+</head>
+<body>
+  <header class="bar">
+    <span></span>
+    <button id="status" class="cloud" type="button" aria-live="polite" aria-label="Sync status"></button>
+  </header>
+  <main id="view" aria-live="polite"></main>
+  <nav class="tabs">
+    <a href="#/" data-tab="home">Today</a>
+    <a href="#/days" data-tab="days">Days</a>
+    <a href="#/settings" data-tab="settings">Settings</a>
+  </nav>
+  <div id="toast" role="status"></div>
+  <noscript>Workout needs JavaScript.</noscript>
+<script>
+'use strict';
+const APP_VERSION = '1.0.0';
+
+// ------------------------------------------------------------------ program
+
+const PATTERNS = ['Squat & Lunge', 'Hinge', 'Horizontal Push', 'Horizontal Pull', 'Vertical Push',
+  'Vertical Pull', 'Hypertrophy #1', 'Hypertrophy #2', 'Trunk', 'Grip'];
+
+/** One exercise option. weight '' = none set (bodyweight or still to be decided). */
+const o = (name, equipment, sets, reps, weight, basis) => ({ name, equipment, sets, reps, weight, basis });
+
+// Each pattern is null (not programmed) or a list of alternative options (the first is the plan).
+const STRENGTH = {
+  A: { label: 'Strength A', patterns: {
+    'Squat & Lunge': [o('DB Squat', 'either', 4, '8–10', 60, 'per DB')],
+    'Hinge': [o('RDL', 'either', 3, '8–10', 50, 'per DB')],
+    'Horizontal Push': [o('Bench press', 'gym', 4, '8–10', 145, 'total')],
+    'Horizontal Pull': [o('Chest-supported row', 'either', 4, '8–10', 40, 'per DB')],
+    'Vertical Push': null,
+    'Vertical Pull': [o('Pull-up / pull-down', 'gym', 4, '8–10', 85, 'total')],
+    'Hypertrophy #1': [o('Preacher or drag curl + overhead tricep extension', 'gym', 4, '12–15', 10, 'per DB')],
+    'Hypertrophy #2': null,
+    'Trunk': [o('Hollow body hold', 'either', 3, '30–45s', '', 'BW')],
+    'Grip': null,
+  } },
+  B: { label: 'Strength B', patterns: {
+    'Squat & Lunge': [o('Leg press', 'gym', 4, '8–10', 175, 'total')],
+    'Hinge': [o('RDL or leg curl', 'either', 3, '8–10', 50, 'per DB')],
+    'Horizontal Push': [o('Incline press + chest fly', 'gym', 4, '8–10', 135, 'total')],
+    'Horizontal Pull': [o('Chest-supported row', 'either', 4, '8–10', 40, 'per DB')],
+    'Vertical Push': [o('Overhead press', 'either', 3, '8–10', 25, 'per DB')], // basis to be confirmed
+    'Vertical Pull': [o('Pull-up / pull-down', 'gym', 4, '8–10', 90, 'total')],
+    'Hypertrophy #1': [o('Face pull', 'gym', 4, '12–15', 10, 'total')],
+    'Hypertrophy #2': [o('High side lateral raise', 'either', 4, '12–15', 10, 'per DB')],
+    // Hammer curl (was B's Hypertropher) stays in the shared hypertrophy list via HYPER_EXTRA.
+    'Trunk': [o('Copenhagen plank', 'either', 3, '30s', '', 'BW')],
+    'Grip': [o('Farmer’s carry', 'either', 3, '60s', 40, 'per DB')],
+  } },
+  C: { label: 'Strength C', patterns: {
+    'Squat & Lunge': [o('DB split squat', 'either', 3, '10–12', 20, 'per DB')],
+    'Hinge': [o('Single-leg RDL', 'either', 4, '10–12', 20, 'per DB')],
+    'Horizontal Push': [o('Push-up', 'either', 3, '10–12', '', 'BW')],
+    'Horizontal Pull': [o('Inverted row', 'either', 3, '8–10', '', 'BW')],
+    'Vertical Push': [o('DB shoulder press', 'either', 3, '8–10', 20, 'per DB')],
+    'Vertical Pull': [o('Chin-up', 'either', 4, '8–10', '', 'BW')],
+    'Hypertrophy #1': [o('Standing curl + overhead extension superset', 'either', 3, '12–15', 20, 'per DB')],
+    'Hypertrophy #2': [o('Band lateral raise', 'either', 3, '15–20', 'band', 'BW')],
+    'Trunk': [o('Plank', 'either', 3, '45s', '', 'BW')],
+    'Grip': [o('Dead hang', 'either', 3, 'to failure', '', 'BW')],
+  } },
+};
+
+// Exercise library: [name, equipment, weight basis]. Listed after the planned option in every
+// programmed pattern (sets/reps copied from the planned option). Not-programmed patterns stay off.
+// Hypertrophy #1 and #2 share one list: every planned hypertrophy exercise plus the library.
+const LIBRARY = {
+  'Squat & Lunge': [['Goblet Squat', 'either', 'total'], ['DB Front Squat', 'either', 'per DB'],
+    ['Bulgarian Split Squat', 'either', 'per DB'], ['Reverse Lunge', 'either', 'per DB'], ['DB Step-Up', 'either', 'per DB']],
+  'Hinge': [['DB Romanian Deadlift (RDL)', 'either', 'per DB'], ['DB Single-Leg RDL', 'either', 'per DB'],
+    ['DB Hip Thrust', 'either', 'total'], ['Sliding Hamstring Curl', 'either', 'BW']],
+  'Horizontal Push': [['DB Flat Bench Press', 'either', 'per DB'], ['DB Incline Press', 'either', 'per DB'],
+    ['BB Incline Bench Press', 'gym', 'total'], ['DB Floor Press', 'either', 'per DB'],
+    ['DB Single-Arm Press', 'either', 'per DB'], ['Push-Up', 'either', 'BW']],
+  'Horizontal Pull': [['DB Bent-Over Row', 'either', 'per DB'], ['DB Chest-Supported Row', 'either', 'per DB'],
+    ['Inverted Row', 'either', 'BW'], ['Feet-Elevated Inverted Row', 'either', 'BW']],
+  'Vertical Push': [['DB Standing Arnold Shoulder Press', 'either', 'per DB'],
+    ['DB Kneeling Arnold Shoulder Press', 'either', 'per DB']],
+  'Vertical Pull': [['Pull-Up', 'either', 'BW'], ['Chin-Up', 'either', 'BW'], ['DB Pullover', 'either', 'total'],
+    ['Pulldown', 'gym', 'total']],
+  'Hypertrophy': [['Incline Curl', 'either', 'per DB'], ['Preacher Curl', 'gym', 'total'], ['Drag Curl', 'either', 'per DB'],
+    ['Overhead DB Extension', 'either', 'total'], ['Kickback', 'either', 'per DB'], ['Band Pushdown', 'either', 'band'],
+    ['Band Overhead Extension', 'either', 'band'], ['Band Lateral Raise', 'either', 'band'],
+    ['DB Reverse Fly', 'either', 'per DB'], ['Band Face Pull', 'either', 'band'], ['Band Pull Apart', 'either', 'band'],
+    ['DB Front Raise', 'either', 'per DB'], ['Band Front Raise', 'either', 'band'], ['DB Shrug', 'either', 'per DB'],
+    ['Banded Lateral Walk', 'either', 'band'], ['Standing DB Calf Raise', 'either', 'per DB']],
+  'Trunk': [['Plank', 'either', 'BW'], ['Hollow Body Hold', 'either', 'BW'], ['Dead Bug', 'either', 'BW'],
+    ['Band Pallof Press', 'either', 'band'], ['Bird Dog', 'either', 'BW'], ['Suitcase Carry', 'either', 'per DB'],
+    ['Single-Arm Overhead Carry', 'either', 'per DB'], ['Russian Twist', 'either', 'total'], ['Crunch', 'either', 'BW'],
+    ['Reverse Crunch', 'either', 'BW'], ['Hanging Leg Raise', 'either', 'BW'], ['Hanging Knee Raise', 'either', 'BW'],
+    ['Copenhagen Plank', 'either', 'BW'], ['Superman Hold', 'either', 'BW']],
+  'Grip': [['Farmer’s Carry', 'either', 'per DB'], ['Dead Hang', 'either', 'BW'], ['DB Hold', 'either', 'per DB']],
+};
+const HYPER = ['Hypertrophy #1', 'Hypertrophy #2'];
+LIBRARY['Hypertrophy #1'] = LIBRARY['Hypertrophy #2'] = LIBRARY['Hypertrophy'];
+// Planned hypertrophy exercises from every day, offered in both slots on every day.
+const HYPER_EXTRA = [
+  ...Object.values(STRENGTH).flatMap((day) => HYPER.map((p) => day.patterns[p]).filter(Boolean).map((s) => s[0])),
+  o('Hammer curl', 'either', 3, '12–15', '', 'per DB'),
+];
+
+{ // fold the library into each day; skip names already listed (case and apostrophe-insensitive)
+  const norm = (s) => s.toLowerCase().replace(/[’']/g, "'");
+  for (const day of Object.values(STRENGTH)) {
+    for (const [pattern, spec] of Object.entries(day.patterns)) {
+      if (!Array.isArray(spec)) continue;
+      const have = new Set(spec.map((x) => norm(x.name)));
+      const plan = spec[0];
+      const push = (ex) => { if (!have.has(norm(ex.name))) { have.add(norm(ex.name)); spec.push(ex); } };
+      if (HYPER.includes(pattern)) HYPER_EXTRA.forEach((ex) => push({ ...ex }));
+      for (const [name, equipment, basis] of LIBRARY[pattern] || []) push(o(name, equipment, plan.sets, plan.reps, '', basis));
+    }
+  }
+}
+
+// Sunday = 0. Mon, Fri, Sun rest; Wed optional pickleball (not logged).
+const SCHEDULE = [
+  { kind: 'rest' }, { kind: 'rest' },
+  { kind: 'strength', key: 'A', cardio: 'Anaerobic 4x4 (Zone 5)' },
+  { kind: 'pickleball' },
+  { kind: 'strength', key: 'B', cardio: 'Zone 2 (30 mins)' },
+  { kind: 'rest' },
+  { kind: 'strength', key: 'C', cardio: 'Long zone 2 (60–90 mins)' },
+];
+
+// Mobility table: a header per pattern, one checkbox per exercise.
+const MOBILITY = [
+  { pattern: 'Ankle', options: ['Ankle CARs', 'Soleus stretch'] },
+  { pattern: 'Hip Flexion', options: ['Deep squat hold + pry'] },
+  { pattern: 'Hip Extension', options: ['Couch stretch'] },
+  { pattern: 'Hip Rotation', options: ['90/90 hip rotation', 'Pigeon stretch', 'Hip airplanes', 'World’s greatest stretch'] },
+  { pattern: 'Hamstring / Posterior Chain', options: ['Active flossing', 'Elephant walk', 'Toe-touch progression', 'Standing heel-dig hamstring stretch'] },
+  { pattern: 'Adductor / Groin', options: ['Cossack squat', 'Frog stretch', 'Horse stance shifts'] },
+  { pattern: 'Thoracic Extension', options: ['Wall angels', 'Prayer stretch'] },
+  { pattern: 'Thoracic Rotation', options: ['Bretzel stretch'] },
+  { pattern: 'Shoulder Flexion', options: ['Wall slides', 'Lat stretch', 'Dead hang'] },
+  { pattern: 'Shoulder Extension', options: ['Shoulder extension stretch', 'Tabletop bridge'] },
+  { pattern: 'Shoulder Rotation', options: ['Sleeper stretch', 'Band dislocates', '90/90 shoulder rotations'] },
+  { pattern: 'Scapular Control', options: ['Prone Y/T/W'] },
+  { pattern: 'Neck', options: ['Controlled neck circles', 'Chin tucks', 'Levator stretch'] },
+];
+
+// ------------------------------------------------------------------ storage (localStorage only)
+
+const K = { settings: 'wt.settings', sessions: 'wt.sessions', choices: 'wt.choices', queue: 'wt.queue', draft: 'wt.draft' };
+function load(k, fallback) {
+  try { const v = JSON.parse(localStorage.getItem(k)); return v === null || v === undefined ? fallback : v; } catch { return fallback; }
+}
+function store(k, v) { localStorage.setItem(k, JSON.stringify(v)); }
+const settings = () => ({ url: '',...load(K.settings, {}) });
+const saveSettings = (patch) => store(K.settings, { ...settings(), ...patch });
+const sessions = () => load(K.sessions, []);
+const queue = () => load(K.queue, []);
+const choices = () => load(K.choices, {});
+function remember(key, value) { const c = choices(); c[key] = value; store(K.choices, c); }
+
+// ------------------------------------------------------------------ helpers (from Daybook util.js)
+
+const pad = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => ymd(new Date());
+function parseYmd(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 12); }
+const longDate = (s) => parseYmd(s).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+const shortDate = (s) => parseYmd(s).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+function isoLocal(d = new Date()) {
+  const off = -d.getTimezoneOffset(), a = Math.abs(off);
+  return `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${off >= 0 ? '+' : '-'}${pad(Math.floor(a / 60))}:${pad(a % 60)}`;
+}
+function uuid() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+  const x = [...b].map((v) => v.toString(16).padStart(2, '0')).join('');
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
+}
+/** Tiny DOM builder. Text is always set as text, never parsed as HTML. */
+function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else if (k === 'value') el.value = v;
+    else if (k === 'checked') el.checked = !!v;
+    else if (v === true) el.setAttribute(k, '');
+    else el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+function add(parent, ...kids) { parent.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false)); }
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// ------------------------------------------------------------------ shell and routing
+
+function route() {
+  const name = location.hash.replace(/^#\/?/, '').split('/')[0];
+  const view = document.getElementById('view');
+  view.replaceChildren();
+  window.scrollTo(0, 0);
+  const tab = name === 'days' || name === 'settings' ? name : 'home';
+  document.querySelectorAll('nav.tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
+  try {
+    if (tab === 'days') renderDays(view);
+    else if (tab === 'settings') renderSettings(view);
+    else renderToday(view);
+  } catch (err) {
+    add(view, h('p', { class: 'error' }, 'Something went wrong: ' + (err && err.message || err)));
+  }
+  refreshStatus();
+}
+
+const CLOUD = '<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M7 19a5 5 0 0 1-.6-9.96A6.5 6.5 0 0 1 19 9.5a4.75 4.75 0 0 1-.25 9.5z"/></svg>';
+const sendState = { sending: false, lastError: '' };
+
+/** Same colored cloud as Daybook: green sent, gray sending, amber waiting (with count), red offline or error. */
+function refreshStatus() {
+  const el = document.getElementById('status');
+  const n = queue().length;
+  let state, label;
+  if (!navigator.onLine) { state = 'bad'; label = 'Offline' + (n ? `, ${n} waiting` : ''); }
+  else if (sendState.sending) { state = 'busy'; label = 'Sending'; }
+  else if (!settings().url) { state = 'bad'; label = 'No Apps Script URL. Tap to set up.'; }
+  else if (sendState.lastError) { state = 'bad'; label = sendState.lastError; }
+  else if (n) { state = 'wait'; label = `${n} waiting to send. Tap to send now.`; }
+  else { state = 'ok'; label = 'All sent.'; }
+  if (!el.firstElementChild) el.innerHTML = CLOUD + '<span class="count"></span>';
+  el.lastElementChild.textContent = n && state !== 'busy' ? String(n) : '';
+  el.className = 'cloud ' + state;
+  el.title = label;
+  el.setAttribute('aria-label', label);
+}
+
+// ------------------------------------------------------------------ sending (POST, queue on failure)
+
+async function post(url, payload) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 45000);
+  let resp;
+  try {
+    resp = await fetch(url, {
+      method: 'POST',
+      // text/plain keeps this a "simple" request: Apps Script cannot answer CORS preflights.
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ ...payload, app_version: APP_VERSION }),
+      redirect: 'follow',
+      signal: ctl.signal,
+    });
+  } catch (err) {
+    throw new Error(err.name === 'AbortError' ? 'The sheet took too long to answer. Will retry.' : 'Could not reach the sheet. Will retry on next open.');
+  } finally { clearTimeout(timer); }
+  if (!resp.ok) throw new Error(`The sheet answered with an error (HTTP ${resp.status}).`);
+  let res;
+  try { res = JSON.parse(await resp.text()); } catch {
+    throw new Error('The Apps Script URL did not answer as expected. Check it ends in /exec and the deployment allows “Anyone”.');
+  }
+  if (!res.ok) throw new Error('The sheet reported a problem: ' + (res.message || res.error));
+  return res;
+}
+
+let flushing = null;
+/** Sends every queued workout, oldest first. Anything that fails stays queued for the next open. */
+function flush() {
+  if (flushing) return flushing;
+  flushing = (async () => {
+    const url = settings().url;
+    if (!url || !navigator.onLine || !queue().length) return;
+    sendState.sending = true; refreshStatus();
+    for (const p of queue()) {
+      try { await post(url, p); } catch (err) { sendState.lastError = err.message; return; }
+      store(K.queue, queue().filter((x) => x.id !== p.id));
+      store(K.sessions, sessions().map((s) => (s.id === p.id ? { ...s, sent: true } : s)));
+      sendState.lastError = '';
+    }
+  })().finally(() => {
+    flushing = null; sendState.sending = false; refreshStatus();
+    const screen = location.hash.replace(/^#\/?/, '');
+    if (screen === 'days') route();
+  });
+  return flushing;
+}
+
+// ------------------------------------------------------------------ today
+
+function loadDraft(date) {
+  const d = load(K.draft, null);
+  return d && d.date === date ? d : { date, strength: {}, mobility: {} };
+}
+
+/** The option in use for a pattern: picked today, else the last pick, else the first listed. */
+function chosenOption(dayKey, pattern, options, d) {
+  const want = (d && d.option) || choices()[`${dayKey}|${pattern}`];
+  return options.find((x) => x.name === want) || options[0];
+}
+
+/** Starting values: the last session that used this exercise, else the plan. */
+function prefill(ex) {
+  for (const s of [...sessions()].reverse()) {
+    const r = (s.strength || []).find((x) => x.exercise === ex.name);
+    if (r) return { sets: String(r.sets), reps: String(r.reps), weight: String(r.weight), notes: '' };
+  }
+  return { sets: String(ex.sets), reps: ex.reps, weight: String(ex.weight), notes: '' };
+}
+
+function vals(d, ex) {
+  d.vals = d.vals || {};
+  return d.vals[ex.name] || (d.vals[ex.name] = prefill(ex));
+}
+
+function numbers(ex, v, saveDraft) {
+  const input = (key, mode, label) => {
+    const el = h('input', { type: 'text', inputmode: mode, value: v[key], 'aria-label': `${ex.name} ${label}`,
+      placeholder: key === 'weight' && ex.basis === 'BW' ? 'BW' : '' });
+    el.addEventListener('input', () => { v[key] = el.value; saveDraft(); });
+    return el;
+  };
+  const note = h('input', { type: 'text', class: 'note', value: v.notes, placeholder: 'Notes', 'aria-label': `${ex.name} notes` });
+  note.addEventListener('input', () => { v.notes = note.value; saveDraft(); });
+  return [
+    h('div', { class: 'nums' },
+      h('label', {}, 'Sets', input('sets', 'numeric', 'sets')),
+      h('label', {}, 'Reps', input('reps', 'text', 'reps')),
+      h('label', {}, `Weight · ${ex.basis}`, input('weight', 'decimal', 'weight'))),
+    note];
+}
+
+/** A pattern's options for today: Hypertrophy #2 leaves out whatever #1 is using (if #1 is checked). */
+function slotOptions(dayKey, day, pattern, draft) {
+  const spec = day.patterns[pattern];
+  if (pattern !== 'Hypertrophy #2' || !spec) return spec;
+  const s1 = day.patterns['Hypertrophy #1'];
+  const d1 = draft.strength[`${dayKey}|Hypertrophy #1`] || {};
+  if (!s1 || d1.on === false) return spec;
+  const taken = chosenOption(dayKey, 'Hypertrophy #1', s1, d1).name;
+  return spec.filter((x) => x.name !== taken);
+}
+
+/** onPick runs after the exercise or the checkbox changes (used to refresh Hypertrophy #2). */
+function patternRow(dayKey, pattern, spec, draft, saveDraft, onPick) {
+  if (!spec) {
+    return h('div', { class: 'pattern off' },
+      h('div', { class: 'pattern-head' }, h('span', { class: 'name' }, pattern), h('span', { class: 'small' }, 'Not programmed')));
+  }
+  const dk = `${dayKey}|${pattern}`;
+  const d = draft.strength[dk] || (draft.strength[dk] = { on: true });
+  const row = h('div', { class: 'pattern' + (d.on === false ? ' skipped' : '') });
+  const cb = h('input', { type: 'checkbox', checked: d.on !== false });
+  cb.addEventListener('change', () => { d.on = cb.checked; row.classList.toggle('skipped', !cb.checked); saveDraft(); if (onPick) onPick(); });
+  add(row, h('label', { class: 'pattern-head' }, cb, h('span', { class: 'name' }, pattern)));
+
+  const current = chosenOption(dayKey, pattern, spec, d);
+  const sel = h('select', { 'aria-label': `${pattern} exercise` },
+    spec.map((x) => h('option', { value: x.name, selected: x === current }, x.name)));
+  const box = h('div');
+  const showNums = () => {
+    const ex = spec.find((x) => x.name === sel.value);
+    box.replaceChildren(...numbers(ex, vals(d, ex), saveDraft));
+  };
+  sel.addEventListener('change', () => { d.option = sel.value; remember(`${dayKey}|${pattern}`, sel.value); saveDraft(); showNums(); if (onPick) onPick(); });
+  showNums();
+  add(row, sel, box);
+  return row;
+}
+
+/** One pattern: a header, then a checkbox per exercise; checked text is crossed out. */
+function mobilityGroup(m, draft, saveDraft) {
+  return h('div', { class: 'pattern' },
+    h('h3', { class: 'mob-head' }, m.pattern),
+    m.options.map((x) => {
+      const key = `${m.pattern}|${x}`;
+      const cb = h('input', { type: 'checkbox', checked: !!draft.mobility[key] });
+      const label = h('label', { class: 'mob' + (draft.mobility[key] ? ' done' : '') }, cb, h('span', {}, x));
+      cb.addEventListener('change', () => { draft.mobility[key] = cb.checked; label.classList.toggle('done', cb.checked); saveDraft(); });
+      return label;
+    }));
+}
+
+/** Tabs: Strength A / B / C / Mobility. */
+function workoutPicker(current, onPick) {
+  const btn = (value, label) => h('button', { type: 'button', class: value === current ? 'on' : null, 'aria-pressed': String(value === current),
+    onclick: () => onPick(value) }, label);
+  return h('div', { class: 'seg', role: 'group', 'aria-label': 'Workout' },
+    btn('A', 'A'), btn('B', 'B'), btn('C', 'C'), btn('mobility', 'Mobility'));
+}
+
+function renderToday(view) {
+  const date = today();
+  const plan = SCHEDULE[parseYmd(date).getDay()];
+  const draft = loadDraft(date);
+  const saveDraft = () => store(K.draft, draft);
+  if (!STRENGTH[draft.workout] && draft.workout !== 'mobility') draft.workout = plan.kind === 'strength' ? plan.key : 'mobility';
+  const key = draft.workout;
+  const day = STRENGTH[key] || null;
+  const label = day ? day.label : 'Mobility';
+  const done = sessions().filter((s) => s.date === date && s.day === label);
+  const note = plan.cardio ? `Plus ${plan.cardio}` : plan.kind === 'pickleball' ? 'Optional pickleball today.' : '';
+
+  add(view, h('h1', {}, longDate(date)),
+    h('div', { class: 'row' }, workoutPicker(key, (v) => { draft.workout = v; saveDraft(); route(); })),
+    note ? h('p', { class: 'muted small' }, note) : null);
+  if (done.length) {
+    add(view, h('p', { class: 'banner' },
+      `${label} confirmed at ${clock(done[done.length - 1].confirmedAt)}. Confirming again logs another copy.`));
+  }
+
+  if (day) {
+    const rows = {};
+    const build = (p) => (rows[p] = patternRow(key, p, slotOptions(key, day, p, draft), draft, saveDraft,
+      p === 'Hypertrophy #1' ? () => { const old = rows['Hypertrophy #2']; old.replaceWith(build('Hypertrophy #2')); } : null));
+    add(view, h('section', { class: 'card list' }, PATTERNS.map(build)));
+  } else {
+    add(view, h('section', { class: 'card list' }, MOBILITY.map((m) => mobilityGroup(m, draft, saveDraft))));
+  }
+  saveDraft();
+
+  add(view, h('button', { class: 'primary wide', type: 'button', onclick: () => confirmWorkout(date, key, day, label, draft) },
+    day ? `Confirm ${label}` : 'Confirm mobility'));
+}
+
+/** Logs what is on the current tab: a strength workout, or the mobility checklist. */
+function confirmWorkout(date, key, day, label, draft) {
+  const strength = [];
+  let mobility = [];
+  if (day) {
+    PATTERNS.forEach((pattern) => {
+      const spec = slotOptions(key, day, pattern, draft);
+      if (!spec) return; // not programmed: never logged
+      const d = draft.strength[`${key}|${pattern}`] || {};
+      if (d.on === false) return;
+      const ex = chosenOption(key, pattern, spec, d);
+      const v = vals(d, ex);
+      strength.push({ pattern, exercise: ex.name, equipment: ex.equipment, sets: v.sets.trim(), reps: v.reps.trim(),
+        weight: v.weight.trim(), weight_basis: ex.basis, notes: (v.notes || '').trim() });
+    });
+    if (!strength.length) { toast('Nothing checked to log.'); return; }
+  } else {
+    // Every mobility exercise is sent, completed TRUE or FALSE.
+    mobility = MOBILITY.flatMap((m) => m.options.map((x) =>
+      ({ pattern: m.pattern, exercise: x, completed: !!draft.mobility[`${m.pattern}|${x}`] })));
+    if (!mobility.some((m) => m.completed)) { toast('Nothing checked to log.'); return; }
+  }
+
+  const payload = { id: uuid(), date, day: label, strength, mobility };
+  store(K.sessions, [...sessions(), { ...payload, confirmedAt: isoLocal(), sent: false }]);
+  store(K.queue, [...queue(), payload]);
+  // Clear only what was just logged; the other tabs keep their progress.
+  if (day) Object.keys(draft.strength).filter((k) => k.startsWith(key + '|')).forEach((k) => delete draft.strength[k]);
+  else draft.mobility = {};
+  store(K.draft, draft);
+  toast(settings().url ? 'Saved. Sending…' : 'Saved. Add the Apps Script URL in Settings to send it.');
+  route();
+  flush();
+}
+
+// ------------------------------------------------------------------ days
+
+function renderDays(view) {
+  const list = [...sessions()].sort((a, b) => (b.confirmedAt || '').localeCompare(a.confirmedAt || ''));
+  add(view, h('h1', {}, 'Days'));
+  if (!list.length) { add(view, h('p', { class: 'muted' }, 'No workouts logged yet.')); return; }
+  add(view, h('ul', { class: 'days' }, list.map((s) => h('li', {}, h('details', {},
+    h('summary', {},
+      h('span', { class: 'grow' }, `${s.date === today() ? 'Today' : shortDate(s.date)} · ${s.day}`),
+      h('span', { class: s.sent ? 'badge' : 'badge warn' }, s.sent ? 'Sent' : 'Waiting')),
+    h('div', { class: 'detail' },
+      s.strength.map((r) => h('p', {}, h('span', { class: 'muted' }, `${r.pattern} · `),
+        `${r.exercise} — ${r.sets}×${r.reps}`, r.weight ? ` @ ${r.weight} ${r.weight_basis}` : (r.weight_basis === 'BW' ? ' · BW' : ''),
+        r.notes ? h('span', { class: 'muted block small' }, r.notes) : null)),
+      s.mobility.filter((m) => m.completed).map((m) => h('p', {}, h('span', { class: 'muted' }, `${m.pattern} · `), m.exercise)),
+      h('p', { class: 'muted small' }, `Confirmed ${new Date(s.confirmedAt).toLocaleString()}`)))))));
+}
+
+// ------------------------------------------------------------------ settings
+
+function renderSettings(view) {
+  const s = settings();
+  const url = h('input', { type: 'url', value: s.url, placeholder: 'https://script.google.com/macros/s/…/exec', autocomplete: 'off' });
+  const n = queue().length;
+  add(view,
+    h('h1', {}, 'Settings'),
+    h('section', { class: 'card' },
+      h('h2', {}, 'Google Sheet'),
+      h('label', { class: 'field' }, 'Apps Script URL', url),
+      h('p', { class: 'small' }, `Workouts waiting to send: ${n}`),
+      sendState.lastError ? h('p', { class: 'small error' }, sendState.lastError) : null,
+      h('div', { class: 'row gap' },
+        h('button', { class: 'primary', type: 'button', onclick: () => {
+          saveSettings({ url: url.value.trim() }); sendState.lastError = ''; toast('Settings saved'); refreshStatus(); flush().then(route);
+        } }, 'Save'),
+        n ? h('button', { type: 'button', onclick: () => { saveSettings({ url: url.value.trim() }); flush().then(route); } }, 'Send now') : null)),
+    h('p', { class: 'muted small' }, `Workout ${APP_VERSION}`));
+}
+
+// ------------------------------------------------------------------ boot
+
+window.addEventListener('hashchange', route);
+window.addEventListener('online', () => { refreshStatus(); flush(); });
+window.addEventListener('offline', refreshStatus);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flush(); });
+document.getElementById('status').addEventListener('click', () => {
+  if (!settings().url) location.hash = '#/settings'; else flush();
+});
+route();
+flush(); // retry anything that failed last time
+</script>
+</body>
+</html>
