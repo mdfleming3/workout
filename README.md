@@ -51,7 +51,7 @@ Unlike Daybook, there is no token: anyone who has the `/exec` URL can append row
  * Workout log: appends confirmed workouts to the Strength and Mobility tabs.
  * The app POSTs JSON as text/plain (Apps Script cannot answer CORS preflights).
  */
-var SHEET_ID = '1DGq8dVcnMaBu7GG-wTQ7-U0zw8KgF52Hz53ULKGJI';
+var SHEET_ID = '1DGqTt8dVcnMaBu7GG-wTQ7-U0zw8KgF52Hz53ULKGJI';
 
 var TABS = {
   Strength: ['date', 'day', 'pattern', 'exercise', 'equipment', 'sets', 'reps', 'weight', 'weight_basis', 'notes'],

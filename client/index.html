@@ -108,6 +108,8 @@ button.cloud .count:empty { display: none; }
 .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--surface); }
 .seg button { border: none; background: transparent; color: var(--muted); padding: 0.35rem 1rem; font-size: 0.88rem; }
 .seg button.on { background: var(--bg); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
+.picker { margin-bottom: 1.25rem; }
+.picker + .plan-note { margin: -0.75rem 0 1.25rem; }
 .card.list { padding: 0 1rem; }
 .pattern { padding: 0.85rem 0; border-bottom: 1px solid var(--line); }
 .pattern:last-child { border-bottom: none; }
@@ -542,8 +544,8 @@ function renderToday(view) {
   const note = plan.cardio ? `Plus ${plan.cardio}` : plan.kind === 'pickleball' ? 'Optional pickleball today.' : '';
 
   add(view, h('h1', {}, longDate(date)),
-    h('div', { class: 'row' }, workoutPicker(key, (v) => { draft.workout = v; saveDraft(); route(); })),
-    note ? h('p', { class: 'muted small' }, note) : null);
+    h('div', { class: 'row picker' }, workoutPicker(key, (v) => { draft.workout = v; saveDraft(); route(); })),
+    note ? h('p', { class: 'muted small plan-note' }, note) : null);
   if (done.length) {
     add(view, h('p', { class: 'banner' },
       `${label} confirmed at ${clock(done[done.length - 1].confirmedAt)}. Confirming again logs another copy.`));
