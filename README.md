@@ -21,16 +21,15 @@ Confirming a tab POSTs one JSON body (as `text/plain`, so there is no CORS prefl
 
 ```json
 { "id": "<uuid>", "date": "2026-12-15", "day": "Strength A",
-  "strength": [ { "pattern": "Hinge", "exercise": "RDL", "equipment": "either", "sets": "3",
-                  "reps": "8–10", "weight": "50", "weight_basis": "per DB", "notes": "" } ],
+  "strength": [ { "pattern": "Hinge", "exercise": "RDL", "sets": "3", "reps": "8–10", "weight": "50", "weight_basis": "per DB", "notes": "" } ],
   "mobility": [] }
 
 { "id": "<uuid>", "date": "2026-12-15", "day": "Mobility", "strength": [],
   "mobility": [ { "pattern": "Ankle", "exercise": "Ankle CARs", "completed": true } ] }
 ```
 
-- Strength rows: only checked patterns. "Not programmed" patterns are never sent. `equipment` is the option's tag from the plan (home, gym or either).
-- Mobility rows: one per mobility exercise (every exercise, every time), with `completed` TRUE or FALSE.
+- Strength: only checked patterns are sent ("Not programmed" ones never are). The **Strength** tab gets one row per exercise.
+- Mobility: every mobility exercise is sent with `completed` true or false. The **Mobility** tab has one row per date and one TRUE/FALSE column per exercise; `pattern` is not written. An exercise logged for the first time gets a new column. Logging the same date again updates that row, and an exercise stays TRUE once it was TRUE that day.
 - `day` is the tab confirmed: `Strength A`, `Strength B`, `Strength C` or `Mobility`.
 - If the POST fails, the workout stays queued in `localStorage` and is retried the next time the app opens or comes back online. The `id` lets the script skip a retry that already went through.
 
@@ -48,14 +47,15 @@ Unlike Daybook, there is no token: anyone who has the `/exec` URL can append row
 
 ```javascript
 /**
- * Workout log: appends confirmed workouts to the Strength and Mobility tabs.
+ * Workout log: writes confirmed workouts to the Strength and Mobility tabs.
+ * Strength: one row per exercise. Mobility: one row per date, one TRUE/FALSE column per exercise.
  * The app POSTs JSON as text/plain (Apps Script cannot answer CORS preflights).
  */
 var SHEET_ID = '1DGqTt8dVcnMaBu7GG-wTQ7-U0zw8KgF52Hz53ULKGJI';
 
 var TABS = {
-  Strength: ['date', 'day', 'pattern', 'exercise', 'equipment', 'sets', 'reps', 'weight', 'weight_basis', 'notes'],
-  Mobility: ['date', 'pattern', 'exercise', 'completed']
+  Strength: ['date', 'day', 'pattern', 'exercise', 'sets', 'reps', 'weight', 'weight_basis', 'notes'],
+  Mobility: ['date'] // exercise columns are added as they are first logged
 };
 
 function doGet() {
@@ -74,7 +74,7 @@ function doPost(e) {
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
-    // A retried POST that already went through is acknowledged, not appended twice.
+    // A retried POST that already went through is acknowledged, not written twice.
     var cache = CacheService.getScriptCache();
     var seenKey = body.id ? 'done:' + String(body.id).slice(0, 64) : '';
     if (seenKey && cache.get(seenKey)) return json_({ ok: true, duplicate: true });
@@ -82,22 +82,61 @@ function doPost(e) {
     var ss = SpreadsheetApp.openById(SHEET_ID);
     var date = clean_(body.date), day = clean_(body.day);
     var strength = (body.strength || []).map(function (r) {
-      return [date, day, clean_(r.pattern), clean_(r.exercise), clean_(r.equipment), clean_(r.sets),
+      return [date, day, clean_(r.pattern), clean_(r.exercise), clean_(r.sets),
         clean_(r.reps), clean_(r.weight), clean_(r.weight_basis), clean_(r.notes)];
     });
-    var mobility = (body.mobility || []).map(function (r) {
-      return [date, clean_(r.pattern), clean_(r.exercise), r.completed === true];
-    });
-    append_(ss, 'Strength', strength);
-    append_(ss, 'Mobility', mobility);
+    if (strength.length) {
+      var st = tab_(ss, 'Strength');
+      st.getRange(st.getLastRow() + 1, 1, strength.length, TABS.Strength.length).setValues(strength);
+    }
+    var mobility = mobility_(ss, date, body.mobility || []);
 
     if (seenKey) cache.put(seenKey, '1', 21600); // 6 hours
-    return json_({ ok: true, strength: strength.length, mobility: mobility.length });
+    return json_({ ok: true, strength: strength.length, mobility: mobility });
   } catch (err) {
     return json_({ ok: false, error: 'server', message: String(err && err.message || err) });
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * One row per date. A new exercise gets a new column at the end. Logging the same date
+ * again updates that row: an exercise stays TRUE once it has been TRUE that day.
+ */
+function mobility_(ss, date, items) {
+  if (!items.length || !date) return 0;
+  var sh = tab_(ss, 'Mobility');
+  var header = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 1)).getValues()[0].map(String);
+  items.forEach(function (r) {
+    var name = clean_(r.exercise);
+    if (name && header.indexOf(name) < 0) {
+      header.push(name);
+      sh.getRange(1, header.length).setValue(name);
+    }
+  });
+
+  var tz = ss.getSpreadsheetTimeZone();
+  var last = sh.getLastRow(), rowNum = 0;
+  if (last > 1) {
+    var dates = sh.getRange(2, 1, last - 1, 1).getValues();
+    for (var i = 0; i < dates.length; i++) {
+      var v = dates[i][0];
+      var d = v instanceof Date ? Utilities.formatDate(v, tz, 'yyyy-MM-dd') : String(v);
+      if (d === date) { rowNum = i + 2; break; }
+    }
+  }
+
+  var row = rowNum
+    ? sh.getRange(rowNum, 1, 1, header.length).getValues()[0]
+    : header.map(function () { return ''; });
+  row[0] = date;
+  items.forEach(function (r) {
+    var col = header.indexOf(clean_(r.exercise));
+    if (col > 0) row[col] = row[col] === true || r.completed === true;
+  });
+  sh.getRange(rowNum || last + 1, 1, 1, header.length).setValues([row]);
+  return 1;
 }
 
 /** Run once by hand: creates the tabs and header rows if they are missing. */
@@ -115,12 +154,6 @@ function tab_(ss, name) {
   return sh;
 }
 
-function append_(ss, name, rows) {
-  if (!rows.length) return;
-  var sh = tab_(ss, name);
-  sh.getRange(sh.getLastRow() + 1, 1, rows.length, TABS[name].length).setValues(rows);
-}
-
 /** Plain text, never a formula. */
 function clean_(v) {
   var s = v === null || v === undefined ? '' : String(v).slice(0, 1000);
@@ -134,4 +167,9 @@ function json_(obj) {
 
 ## Changing the program
 
-The schedule, the strength options and the mobility table are constants near the top of the script in `client/index.html` (`STRENGTH`, `SCHEDULE`, `MOBILITY`). Each option is `{ name, equipment: "home" | "gym" | "either", sets, reps, weight, basis: "per DB" | "total" | "BW" | "band" }`. A pattern set to `null` shows as "Not programmed". `LIBRARY` adds extra exercises to every programmed pattern; Hypertrophy #1 and #2 share one list, and #2 hides whatever #1 is set to.
+The exercise lists, the schedule and the mobility table are constants near the top of the script in `client/index.html`:
+
+- `LIBRARY`: the exercises offered for each pattern, as `[name, basis]` with basis `"per DB" | "total" | "BW" | "band"`. Every day offers the whole list for every pattern. Hypertrophy #1 and #2 share the `Hypertrophy` list, and #2 hides whatever #1 is set to.
+- `DEFAULTS`: the starting sets and reps for each day (A, B, C) and pattern. After an exercise has been logged once, its last sets, reps and weight are used instead.
+- `SCHEDULE`: which tab opens on each weekday (Tue A, Thu B, Sat C, otherwise Mobility).
+- `MOBILITY`: the mobility checklist.

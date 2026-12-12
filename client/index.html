@@ -109,7 +109,6 @@ button.cloud .count:empty { display: none; }
 .seg button { border: none; background: transparent; color: var(--muted); padding: 0.35rem 1rem; font-size: 0.88rem; }
 .seg button.on { background: var(--bg); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
 .picker { margin-bottom: 1.25rem; }
-.picker + .plan-note { margin: -0.75rem 0 1.25rem; }
 .card.list { padding: 0 1rem; }
 .pattern { padding: 0.85rem 0; border-bottom: 1px solid var(--line); }
 .pattern:last-child { border-bottom: none; }
@@ -158,109 +157,64 @@ const PATTERNS = ['Squat & Lunge', 'Hinge', 'Horizontal Push', 'Horizontal Pull'
   'Vertical Pull', 'Hypertrophy #1', 'Hypertrophy #2', 'Trunk', 'Grip'];
 
 /** One exercise option. weight '' = none set (bodyweight or still to be decided). */
-const o = (name, equipment, sets, reps, weight, basis) => ({ name, equipment, sets, reps, weight, basis });
+const o = (name, sets, reps, weight, basis) => ({ name, sets, reps, weight, basis });
 
-// Each pattern is null (not programmed) or a list of alternative options (the first is the plan).
-const STRENGTH = {
-  A: { label: 'Strength A', patterns: {
-    'Squat & Lunge': [o('DB Squat', 'either', 4, '8–10', 60, 'per DB')],
-    'Hinge': [o('RDL', 'either', 3, '8–10', 50, 'per DB')],
-    'Horizontal Push': [o('Bench press', 'gym', 4, '8–10', 145, 'total')],
-    'Horizontal Pull': [o('Chest-supported row', 'either', 4, '8–10', 40, 'per DB')],
-    'Vertical Push': null,
-    'Vertical Pull': [o('Pull-up / pull-down', 'gym', 4, '8–10', 85, 'total')],
-    'Hypertrophy #1': [o('Preacher or drag curl + overhead tricep extension', 'gym', 4, '12–15', 10, 'per DB')],
-    'Hypertrophy #2': null,
-    'Trunk': [o('Hollow body hold', 'either', 3, '30–45s', '', 'BW')],
-    'Grip': null,
-  } },
-  B: { label: 'Strength B', patterns: {
-    'Squat & Lunge': [o('Leg press', 'gym', 4, '8–10', 175, 'total')],
-    'Hinge': [o('RDL or leg curl', 'either', 3, '8–10', 50, 'per DB')],
-    'Horizontal Push': [o('Incline press + chest fly', 'gym', 4, '8–10', 135, 'total')],
-    'Horizontal Pull': [o('Chest-supported row', 'either', 4, '8–10', 40, 'per DB')],
-    'Vertical Push': [o('Overhead press', 'either', 3, '8–10', 25, 'per DB')], // basis to be confirmed
-    'Vertical Pull': [o('Pull-up / pull-down', 'gym', 4, '8–10', 90, 'total')],
-    'Hypertrophy #1': [o('Face pull', 'gym', 4, '12–15', 10, 'total')],
-    'Hypertrophy #2': [o('High side lateral raise', 'either', 4, '12–15', 10, 'per DB')],
-    // Hammer curl (was B's Hypertropher) stays in the shared hypertrophy list via HYPER_EXTRA.
-    'Trunk': [o('Copenhagen plank', 'either', 3, '30s', '', 'BW')],
-    'Grip': [o('Farmer’s carry', 'either', 3, '60s', 40, 'per DB')],
-  } },
-  C: { label: 'Strength C', patterns: {
-    'Squat & Lunge': [o('DB split squat', 'either', 3, '10–12', 20, 'per DB')],
-    'Hinge': [o('Single-leg RDL', 'either', 4, '10–12', 20, 'per DB')],
-    'Horizontal Push': [o('Push-up', 'either', 3, '10–12', '', 'BW')],
-    'Horizontal Pull': [o('Inverted row', 'either', 3, '8–10', '', 'BW')],
-    'Vertical Push': [o('DB shoulder press', 'either', 3, '8–10', 20, 'per DB')],
-    'Vertical Pull': [o('Chin-up', 'either', 4, '8–10', '', 'BW')],
-    'Hypertrophy #1': [o('Standing curl + overhead extension superset', 'either', 3, '12–15', 20, 'per DB')],
-    'Hypertrophy #2': [o('Band lateral raise', 'either', 3, '15–20', 'band', 'BW')],
-    'Trunk': [o('Plank', 'either', 3, '45s', '', 'BW')],
-    'Grip': [o('Dead hang', 'either', 3, 'to failure', '', 'BW')],
-  } },
-};
-
-// Exercise library: [name, equipment, weight basis]. Listed after the planned option in every
-// programmed pattern (sets/reps copied from the planned option). Not-programmed patterns stay off.
-// Hypertrophy #1 and #2 share one list: every planned hypertrophy exercise plus the library.
+// Exercise library: [name, weight basis]. Every day offers the full list for every pattern.
+// Hypertrophy #1 and #2 share one list; #2 hides whatever #1 is set to.
 const LIBRARY = {
-  'Squat & Lunge': [['Goblet Squat', 'either', 'total'], ['DB Front Squat', 'either', 'per DB'],
-    ['Bulgarian Split Squat', 'either', 'per DB'], ['Reverse Lunge', 'either', 'per DB'], ['DB Step-Up', 'either', 'per DB']],
-  'Hinge': [['DB Romanian Deadlift (RDL)', 'either', 'per DB'], ['DB Single-Leg RDL', 'either', 'per DB'],
-    ['DB Hip Thrust', 'either', 'total'], ['Sliding Hamstring Curl', 'either', 'BW']],
-  'Horizontal Push': [['DB Flat Bench Press', 'either', 'per DB'], ['DB Incline Press', 'either', 'per DB'],
-    ['BB Incline Bench Press', 'gym', 'total'], ['DB Floor Press', 'either', 'per DB'],
-    ['DB Single-Arm Press', 'either', 'per DB'], ['Push-Up', 'either', 'BW']],
-  'Horizontal Pull': [['DB Bent-Over Row', 'either', 'per DB'], ['DB Chest-Supported Row', 'either', 'per DB'],
-    ['Inverted Row', 'either', 'BW'], ['Feet-Elevated Inverted Row', 'either', 'BW']],
-  'Vertical Push': [['DB Standing Arnold Shoulder Press', 'either', 'per DB'],
-    ['DB Kneeling Arnold Shoulder Press', 'either', 'per DB']],
-  'Vertical Pull': [['Pull-Up', 'either', 'BW'], ['Chin-Up', 'either', 'BW'], ['DB Pullover', 'either', 'total'],
-    ['Pulldown', 'gym', 'total']],
-  'Hypertrophy': [['Incline Curl', 'either', 'per DB'], ['Preacher Curl', 'gym', 'total'], ['Drag Curl', 'either', 'per DB'],
-    ['Overhead DB Extension', 'either', 'total'], ['Kickback', 'either', 'per DB'], ['Band Pushdown', 'either', 'band'],
-    ['Band Overhead Extension', 'either', 'band'], ['Band Lateral Raise', 'either', 'band'],
-    ['DB Reverse Fly', 'either', 'per DB'], ['Band Face Pull', 'either', 'band'], ['Band Pull Apart', 'either', 'band'],
-    ['DB Front Raise', 'either', 'per DB'], ['Band Front Raise', 'either', 'band'], ['DB Shrug', 'either', 'per DB'],
-    ['Banded Lateral Walk', 'either', 'band'], ['Standing DB Calf Raise', 'either', 'per DB']],
-  'Trunk': [['Plank', 'either', 'BW'], ['Hollow Body Hold', 'either', 'BW'], ['Dead Bug', 'either', 'BW'],
-    ['Band Pallof Press', 'either', 'band'], ['Bird Dog', 'either', 'BW'], ['Suitcase Carry', 'either', 'per DB'],
-    ['Single-Arm Overhead Carry', 'either', 'per DB'], ['Russian Twist', 'either', 'total'], ['Crunch', 'either', 'BW'],
-    ['Reverse Crunch', 'either', 'BW'], ['Hanging Leg Raise', 'either', 'BW'], ['Hanging Knee Raise', 'either', 'BW'],
-    ['Copenhagen Plank', 'either', 'BW'], ['Superman Hold', 'either', 'BW']],
-  'Grip': [['Farmer’s Carry', 'either', 'per DB'], ['Dead Hang', 'either', 'BW'], ['DB Hold', 'either', 'per DB']],
+  'Squat & Lunge': [['Goblet Squat', 'total'], ['DB Front Squat', 'per DB'], ['Bulgarian Split Squat', 'per DB'],
+    ['Reverse Lunge', 'per DB'], ['DB Step-Up', 'per DB']],
+  'Hinge': [['DB Romanian Deadlift (RDL)', 'per DB'], ['DB Single-Leg RDL', 'per DB'], ['DB Hip Thrust', 'total'],
+    ['Sliding Hamstring Curl', 'BW']],
+  'Horizontal Push': [['DB Flat Bench Press', 'per DB'], ['DB Incline Press', 'per DB'], ['BB Incline Bench Press', 'total'],
+    ['DB Floor Press', 'per DB'], ['DB Single-Arm Press', 'per DB'], ['Push-Up', 'BW']],
+  'Horizontal Pull': [['DB Bent-Over Row', 'per DB'], ['DB Chest-Supported Row', 'per DB'], ['Inverted Row', 'BW'],
+    ['Feet-Elevated Inverted Row', 'BW']],
+  'Vertical Push': [['DB Standing Arnold Shoulder Press', 'per DB'], ['DB Kneeling Arnold Shoulder Press', 'per DB']],
+  'Vertical Pull': [['Pull-Up', 'BW'], ['Chin-Up', 'BW'], ['DB Pullover', 'total'], ['Pulldown', 'total']],
+  'Hypertrophy': [['Incline Curl', 'per DB'], ['Preacher Curl', 'total'], ['Drag Curl', 'per DB'],
+    ['Overhead DB Extension', 'total'], ['Kickback', 'per DB'], ['Band Pushdown', 'band'],
+    ['Band Overhead Extension', 'band'], ['Band Lateral Raise', 'band'], ['DB Reverse Fly', 'per DB'],
+    ['Band Face Pull', 'band'], ['Band Pull Apart', 'band'], ['DB Front Raise', 'per DB'], ['Band Front Raise', 'band'],
+    ['DB Shrug', 'per DB'], ['Banded Lateral Walk', 'band'], ['Standing DB Calf Raise', 'per DB']],
+  'Trunk': [['Plank', 'BW'], ['Hollow Body Hold', 'BW'], ['Dead Bug', 'BW'], ['Band Pallof Press', 'band'],
+    ['Bird Dog', 'BW'], ['Suitcase Carry', 'per DB'], ['Single-Arm Overhead Carry', 'per DB'], ['Russian Twist', 'total'],
+    ['Crunch', 'BW'], ['Reverse Crunch', 'BW'], ['Hanging Leg Raise', 'BW'], ['Hanging Knee Raise', 'BW'],
+    ['Copenhagen Plank', 'BW'], ['Superman Hold', 'BW']],
+  'Grip': [['Farmer’s Carry', 'per DB'], ['Dead Hang', 'BW'], ['DB Hold', 'per DB']],
 };
-const HYPER = ['Hypertrophy #1', 'Hypertrophy #2'];
-LIBRARY['Hypertrophy #1'] = LIBRARY['Hypertrophy #2'] = LIBRARY['Hypertrophy'];
-// Planned hypertrophy exercises from every day, offered in both slots on every day.
-const HYPER_EXTRA = [
-  ...Object.values(STRENGTH).flatMap((day) => HYPER.map((p) => day.patterns[p]).filter(Boolean).map((s) => s[0])),
-  o('Hammer curl', 'either', 3, '12–15', '', 'per DB'),
-];
 
-{ // fold the library into each day; skip names already listed (case and apostrophe-insensitive)
-  const norm = (s) => s.toLowerCase().replace(/[’']/g, "'");
-  for (const day of Object.values(STRENGTH)) {
-    for (const [pattern, spec] of Object.entries(day.patterns)) {
-      if (!Array.isArray(spec)) continue;
-      const have = new Set(spec.map((x) => norm(x.name)));
-      const plan = spec[0];
-      const push = (ex) => { if (!have.has(norm(ex.name))) { have.add(norm(ex.name)); spec.push(ex); } };
-      if (HYPER.includes(pattern)) HYPER_EXTRA.forEach((ex) => push({ ...ex }));
-      for (const [name, equipment, basis] of LIBRARY[pattern] || []) push(o(name, equipment, plan.sets, plan.reps, '', basis));
-    }
-  }
-}
+// Starting sets and reps per day and pattern. Once an exercise has been logged, its last
+// sets, reps and weight are used instead.
+const DEFAULTS = {
+  A: { 'Squat & Lunge': [4, '8–10'], 'Hinge': [3, '8–10'], 'Horizontal Push': [4, '8–10'], 'Horizontal Pull': [4, '8–10'],
+    'Vertical Push': [3, '8–10'], 'Vertical Pull': [4, '8–10'], 'Hypertrophy #1': [4, '12–15'], 'Hypertrophy #2': [4, '12–15'],
+    'Trunk': [3, '30–45s'], 'Grip': [3, '60s'] },
+  B: { 'Squat & Lunge': [4, '8–10'], 'Hinge': [3, '8–10'], 'Horizontal Push': [4, '8–10'], 'Horizontal Pull': [4, '8–10'],
+    'Vertical Push': [3, '8–10'], 'Vertical Pull': [4, '8–10'], 'Hypertrophy #1': [4, '12–15'], 'Hypertrophy #2': [4, '12–15'],
+    'Trunk': [3, '30s'], 'Grip': [3, '60s'] },
+  C: { 'Squat & Lunge': [3, '10–12'], 'Hinge': [4, '10–12'], 'Horizontal Push': [3, '10–12'], 'Horizontal Pull': [3, '8–10'],
+    'Vertical Push': [3, '8–10'], 'Vertical Pull': [4, '8–10'], 'Hypertrophy #1': [3, '12–15'], 'Hypertrophy #2': [3, '15–20'],
+    'Trunk': [3, '45s'], 'Grip': [3, 'to failure'] },
+};
 
-// Sunday = 0. Mon, Fri, Sun rest; Wed optional pickleball (not logged).
+// Each day: every pattern lists the whole library for that pattern, with that day's sets and reps.
+const STRENGTH = Object.fromEntries(Object.entries(DEFAULTS).map(([key, slots]) => [key, {
+  label: `Strength ${key}`,
+  patterns: Object.fromEntries(PATTERNS.map((p) => {
+    const [sets, reps] = slots[p];
+    return [p, LIBRARY[p.startsWith('Hypertrophy') ? 'Hypertrophy' : p].map(([name, basis]) => o(name, sets, reps, '', basis))];
+  })),
+}]));
+
+// Sunday = 0. Tue A, Thu B, Sat C; other days open on Mobility.
 const SCHEDULE = [
   { kind: 'rest' }, { kind: 'rest' },
-  { kind: 'strength', key: 'A', cardio: 'Anaerobic 4x4 (Zone 5)' },
+  { kind: 'strength', key: 'A' },
   { kind: 'pickleball' },
-  { kind: 'strength', key: 'B', cardio: 'Zone 2 (30 mins)' },
+  { kind: 'strength', key: 'B' },
   { kind: 'rest' },
-  { kind: 'strength', key: 'C', cardio: 'Long zone 2 (60–90 mins)' },
+  { kind: 'strength', key: 'C' },
 ];
 
 // Mobility table: a header per pattern, one checkbox per exercise.
@@ -541,11 +495,9 @@ function renderToday(view) {
   const day = STRENGTH[key] || null;
   const label = day ? day.label : 'Mobility';
   const done = sessions().filter((s) => s.date === date && s.day === label);
-  const note = plan.cardio ? `Plus ${plan.cardio}` : plan.kind === 'pickleball' ? 'Optional pickleball today.' : '';
 
   add(view, h('h1', {}, longDate(date)),
-    h('div', { class: 'row picker' }, workoutPicker(key, (v) => { draft.workout = v; saveDraft(); route(); })),
-    note ? h('p', { class: 'muted small plan-note' }, note) : null);
+    h('div', { class: 'row picker' }, workoutPicker(key, (v) => { draft.workout = v; saveDraft(); route(); })));
   if (done.length) {
     add(view, h('p', { class: 'banner' },
       `${label} confirmed at ${clock(done[done.length - 1].confirmedAt)}. Confirming again logs another copy.`));
@@ -577,7 +529,7 @@ function confirmWorkout(date, key, day, label, draft) {
       if (d.on === false) return;
       const ex = chosenOption(key, pattern, spec, d);
       const v = vals(d, ex);
-      strength.push({ pattern, exercise: ex.name, equipment: ex.equipment, sets: v.sets.trim(), reps: v.reps.trim(),
+      strength.push({ pattern, exercise: ex.name, sets: v.sets.trim(), reps: v.reps.trim(),
         weight: v.weight.trim(), weight_basis: ex.basis, notes: (v.notes || '').trim() });
     });
     if (!strength.length) { toast('Nothing checked to log.'); return; }
