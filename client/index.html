@@ -135,6 +135,7 @@ label.mob.done span { text-decoration: line-through; color: var(--muted); }
 }
 .nidra-screen .stage { font-size: 1.05rem; color: #7a7a7a; }
 .nidra-screen .time { font-size: 2.2rem; font-variant-numeric: tabular-nums; color: #4d4d4d; margin-bottom: 1.5rem; }
+.nidra-screen .diag { position: absolute; bottom: calc(1rem + env(safe-area-inset-bottom)); left: 0; right: 0; font-size: 0.72rem; color: #333; }
 .nidra-screen button { background: transparent; color: #7a7a7a; border-color: #2a2a2a; min-width: 6.5rem; }
 ul.days li { border-bottom: 1px solid var(--line); }
 ul.days summary { display: flex; gap: 0.75rem; align-items: center; padding: 0.7rem 0.25rem; cursor: pointer; list-style: none; }
@@ -736,14 +737,22 @@ if ('speechSynthesis' in window) speechSynthesis.getVoices(); // some browsers l
 const nidra = { on: false };
 const mmss = (s) => `${Math.floor(s / 60)}:${pad(Math.floor(s % 60))}`;
 
-function nidraElapsed() { return nidra.ctx.currentTime - nidra.t0; }
+/**
+ * Seconds of practice so far, from the real clock (minus pauses). Not the audio clock: iPhone can
+ * interrupt the audio, and the session should keep its place when it does.
+ */
+function nidraElapsed() {
+  const now = nidra.paused ? nidra.pausedAt : performance.now();
+  return (now - nidra.started - nidra.pausedFor) / 1000;
+}
 
-function say(text) {
+function say(text, voice = nidra.voice) {
   if (!('speechSynthesis' in window)) return;
   const u = new SpeechSynthesisUtterance(text);
-  u.rate = 0.82; u.pitch = 0.95;
-  if (nidra.voice) { u.voice = nidra.voice; u.lang = nidra.voice.lang; }
+  u.rate = 0.82; u.pitch = 0.95; u.volume = 1;
+  if (voice) { u.voice = voice; u.lang = voice.lang; } else u.lang = 'en-US';
   speechSynthesis.speak(u);
+  nidra.saidAt = performance.now();
 }
 
 async function keepAwake() {
@@ -753,44 +762,56 @@ async function keepAwake() {
 function startNidra(min) {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) { toast('This browser cannot play the ambience.'); return; }
-  // Play through the silent switch on iPhone, like a music app.
-  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* older Safari */ }
+  // Leave the audio session on 'auto' so the spoken voice and the ambience mix. Forcing 'playback'
+  // lets iPhone cut off the voice (it is "system speech") and interrupt the ambience.
+  try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch { /* older Safari */ }
+  const plan = nidraPlan(min);
+  Object.assign(nidra, { on: true, paused: false, min, plan, date: today(), idx: 0, saying: -1, ctx: null, ui: null,
+    started: performance.now(), pausedFor: 0, pausedAt: 0, voice: nidraVoice() });
+  tickNidra(); // speak the first line straight away, inside the tap, which iPhone requires
   const ctx = new AC();
   ctx.resume();
-  const plan = nidraPlan(min);
-  Object.assign(nidra, { on: true, paused: false, min, plan, ctx, date: today(), idx: 0, saying: -1,
-    t0: ctx.currentTime, voice: nidraVoice(), amb: nidraAmbience(ctx, plan.total) });
+  Object.assign(nidra, { ctx, amb: nidraAmbience(ctx, plan.total) });
 
-  const stage = h('p', { class: 'stage' }), time = h('p', { class: 'time' });
+  const stage = h('p', { class: 'stage' }), time = h('p', { class: 'time' }), diag = h('p', { class: 'diag' });
   const pause = h('button', { type: 'button', onclick: () => (nidra.paused ? resumeNidra() : pauseNidra()) }, 'Pause');
   const end = h('button', { type: 'button', onclick: () => {
     const m = Math.round(nidraElapsed() / 60);
     if (confirm(m >= 1 ? `End now? ${m} min will be logged.` : 'End now? Under a minute, so nothing will be logged.')) endNidra(false);
   } }, 'End');
-  nidra.ui = { stage, time, pause, root: h('div', { class: 'nidra-screen', role: 'dialog', 'aria-label': 'Yoga Nidra' },
-    stage, time, h('div', { class: 'row gap' }, pause, end)) };
+  nidra.ui = { stage, time, pause, diag, root: h('div', { class: 'nidra-screen', role: 'dialog', 'aria-label': 'Yoga Nidra' },
+    stage, time, h('div', { class: 'row gap' }, pause, end), diag) };
   document.body.append(nidra.ui.root);
   keepAwake();
   nidra.timer = setInterval(tickNidra, 250);
-  tickNidra(); // speak the first line inside the tap, which iPhone requires
+  tickNidra();
 }
 
 function tickNidra() {
   if (!nidra.on) return;
   const t = Math.max(0, nidraElapsed());
   if (t >= nidra.plan.total) { endNidra(true); return; }
-  const s = nidra.plan.stages.find((x) => t >= x.from && t < x.to) || nidra.plan.stages[0];
-  nidra.ui.stage.textContent = nidra.paused ? 'Paused' : s.name;
-  nidra.ui.time.textContent = `${mmss(nidra.plan.total - t)} left`;
+  const speaking = 'speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending);
+  if (nidra.ui) {
+    const s = nidra.plan.stages.find((x) => t >= x.from && t < x.to) || nidra.plan.stages[0];
+    nidra.ui.stage.textContent = nidra.paused ? 'Paused' : s.name;
+    nidra.ui.time.textContent = `${mmss(nidra.plan.total - t)} left`;
+    // Faint status line, to tell from the phone what is and isn't playing.
+    nidra.ui.diag.textContent = `Ambience ${nidra.ctx ? nidra.ctx.state : 'starting'} · Voice ${nidra.voice ? nidra.voice.name : 'default'}${speaking ? ' · speaking' : ''}`;
+  }
   if (nidra.paused) return;
+  // iPhone can interrupt the audio (a notification, the voice starting); pick it back up.
+  if (nidra.ctx && nidra.ctx.state !== 'running' && nidra.ctx.state !== 'closed') nidra.ctx.resume().catch(() => {});
+  // A line that never reports finishing (an iPhone quirk) is dropped after 25 seconds.
+  if (speaking && performance.now() - (nidra.saidAt || 0) > 25000) { speechSynthesis.cancel(); return; }
   const next = nidra.plan.lines[nidra.idx];
-  const busy = 'speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending);
-  if (next && next.t <= t && !busy) { nidra.saying = nidra.idx; nidra.idx++; say(next.text); }
+  if (next && next.t <= t && !speaking) { nidra.saying = nidra.idx; nidra.idx++; say(next.text); }
 }
 
 function pauseNidra() {
   if (!nidra.on || nidra.paused) return;
   nidra.paused = true;
+  nidra.pausedAt = performance.now();
   if ('speechSynthesis' in window) {
     if (speechSynthesis.speaking && nidra.saying >= 0) nidra.idx = nidra.saying; // repeat the cut-off line on resume
     speechSynthesis.cancel();
@@ -803,6 +824,7 @@ function pauseNidra() {
 
 function resumeNidra() {
   if (!nidra.on || !nidra.paused) return;
+  nidra.pausedFor += performance.now() - nidra.pausedAt;
   nidra.paused = false;
   nidra.ctx.resume();
   keepAwake();
@@ -850,7 +872,14 @@ function renderNidra(view, date) {
           onclick: () => { min = m; remember('nidra|length', m); draw(); } }, `${m} min`))),
       h('div', { class: 'nidra-plan' }, plan.stages.map((s) =>
         h('p', {}, h('span', {}, s.name), h('span', { class: 'muted' }, `${Math.max(1, Math.round((s.to - s.from) / 60))} min`)))),
-      h('p', { class: 'muted small' }, 'Use headphones: the binaural beat needs a different tone in each ear. The screen stays on and goes dark during the session.'));
+      h('p', { class: 'muted small' }, 'Use headphones: the binaural beat needs a different tone in each ear. On iPhone, turn off Silent mode, or the voice will be muted. The screen stays on and goes dark during the session.'),
+      h('button', { type: 'button', onclick: () => {
+        const v = nidraVoice();
+        if (!('speechSynthesis' in window)) { toast('This browser has no built-in voice.'); return; }
+        speechSynthesis.cancel();
+        say('This is the voice for yoga nidra.', v);
+        toast(`Voice: ${v ? v.name : 'default'}`);
+      } }, 'Test voice'));
   };
   draw();
   if (done.length) {
