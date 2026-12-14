@@ -1,0 +1,10 @@
+{
+  "name": "workout-voice",
+  "private": true,
+  "type": "module",
+  "description": "Records the Yoga Nidra script with Kokoro. Usage: node render.mjs ../../client",
+  "dependencies": {
+    "@breezystack/lamejs": "^1.2.7",
+    "kokoro-js": "^1.2.1"
+  }
+}

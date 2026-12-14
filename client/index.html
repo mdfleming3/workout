@@ -566,6 +566,7 @@ function confirmWorkout(date, key, day, label, draft) {
 // ------------------------------------------------------------------ yoga nidra
 
 const NIDRA_LENGTHS = [15, 20, 30, 45];
+const NIDRA_TEST = 'This is the voice for yoga nidra.';
 
 const BODY_RIGHT = ['Right hand thumb', 'second finger', 'third finger', 'fourth finger', 'fifth finger', 'palm of the hand',
   'back of the hand', 'wrist', 'lower arm', 'elbow', 'upper arm', 'shoulder', 'armpit', 'right side of the waist', 'right hip',
@@ -669,26 +670,50 @@ function nidraPlan(min) {
   return { total, stages, lines };
 }
 
+/** A soft hall: a few seconds of decaying stereo noise used as a reverb impulse. Made once, no loop. */
+function nidraHall(ctx, seconds = 4.5) {
+  const len = Math.round(ctx.sampleRate * seconds), ir = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = ir.getChannelData(c);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      lp += 0.35 * ((Math.random() * 2 - 1) - lp); // darken the tail
+      d[i] = lp * Math.pow(1 - i / len, 3.2);
+    }
+  }
+  const conv = ctx.createConvolver();
+  conv.buffer = ir;
+  return conv;
+}
+
 /**
- * Binaural ambience: a 200 Hz tone, slightly lower in the left ear and higher in the right. The
+ * Ambience: a warm drone chord and a binaural beat. The chord (four voices, each two slightly detuned
+ * oscillators spread left and right) drifts between related chords about once a minute, each voice
+ * breathing at its own slow, uneven pace through a soft filter and a hall reverb. Nothing loops.
+ * The binaural tone is G3 (196 Hz), slightly lower in the left ear and higher in the right; the
  * difference is heard as a slow pulse: 10 Hz (alpha) at the start, gliding to 6 Hz (theta) for the
- * deep stages, rising to 9 Hz for the return. Under it, soft pink noise that swells like slow breathing.
+ * deep stages, rising to 9 Hz for the return. It stays dry so each ear keeps its own tone.
  */
 function nidraAmbience(ctx, total) {
   const now = ctx.currentTime, end = now + total;
+  const rand = (a, b) => a + Math.random() * (b - a);
   const master = ctx.createGain();
   master.gain.setValueAtTime(0, now);
-  master.gain.linearRampToValueAtTime(1, now + 10);
-  master.gain.setValueAtTime(1, Math.max(now + 10, end - 15));
+  master.gain.linearRampToValueAtTime(1, now + 12);
+  master.gain.setValueAtTime(1, Math.max(now + 12, end - 20));
   master.gain.linearRampToValueAtTime(0, end);
   master.connect(ctx.destination);
+  const hall = nidraHall(ctx), wet = ctx.createGain();
+  wet.gain.value = 0.9;
+  hall.connect(wet); wet.connect(master);
 
-  const CARRIER = 200, BEAT = [[0, 10], [0.15, 6], [0.88, 6], [1, 9]];
+  // Binaural beat.
+  const CARRIER = 196, BEAT = [[0, 10], [0.15, 6], [0.88, 6], [1, 9]];
   const merger = ctx.createChannelMerger(2);
   merger.connect(master);
   const tones = [-1, 1].map((sign, ch) => {
     const osc = ctx.createOscillator(), g = ctx.createGain();
-    g.gain.value = 0.06;
+    g.gain.value = 0.035;
     BEAT.forEach(([f, beat], i) => {
       const hz = CARRIER + (sign * beat) / 2;
       if (i) osc.frequency.linearRampToValueAtTime(hz, now + f * total); else osc.frequency.setValueAtTime(hz, now);
@@ -697,30 +722,108 @@ function nidraAmbience(ctx, total) {
     return osc;
   });
 
-  // Pink noise (Paul Kellet's filter), a different stream in each ear.
-  const len = ctx.sampleRate * 8, buf = ctx.createBuffer(2, len, ctx.sampleRate);
-  for (let c = 0; c < 2; c++) {
-    const d = buf.getChannelData(c);
-    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
-    for (let i = 0; i < len; i++) {
-      const w = Math.random() * 2 - 1;
-      b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759; b2 = 0.969 * b2 + w * 0.153852;
-      b3 = 0.8665 * b3 + w * 0.3104856; b4 = 0.55 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.016898;
-      d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11; b6 = w * 0.115926;
-    }
+  // Warm pad. Chords around G, voiced low, avoiding G3 so they don't beat against the binaural tone.
+  const CHORDS = [
+    [98.0, 146.83, 220.0, 293.66],   // G sus2
+    [82.41, 123.47, 146.83, 246.94], // E minor 7
+    [65.41, 130.81, 164.81, 293.66], // C add9
+    [73.42, 110.0, 220.0, 329.63],   // D sus2
+  ];
+  const LEVEL = [0.026, 0.02, 0.015, 0.01]; // lower voices a little louder
+  const wave = ctx.createPeriodicWave(new Float32Array([0, 0, 0, 0, 0, 0, 0]),
+    new Float32Array([0, 1, 0.32, 0.12, 0.05, 0.02, 0.01])); // a soft, rounded tone
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass'; filter.Q.value = 0.4;
+  const pad = ctx.createGain();
+  pad.gain.value = 1;
+  filter.connect(pad); pad.connect(master); pad.connect(hall);
+
+  // Chord changes: a long glide to the next chord every 45 to 75 seconds.
+  const changes = [[now, CHORDS[0]]];
+  for (let t = now + rand(45, 75), k = 0; t < end; t += rand(45, 75)) {
+    k = (k + 1 + Math.floor(Math.random() * 2)) % CHORDS.length;
+    changes.push([t, CHORDS[k]]);
   }
-  const noise = ctx.createBufferSource();
-  noise.buffer = buf; noise.loop = true;
-  const lp = ctx.createBiquadFilter();
-  lp.type = 'lowpass'; lp.frequency.value = 900;
-  const ng = ctx.createGain();
-  ng.gain.value = 0.12;
-  const lfo = ctx.createOscillator(), depth = ctx.createGain();
-  lfo.frequency.value = 0.1; depth.gain.value = 0.05; // one swell every 10 seconds
-  lfo.connect(depth); depth.connect(ng.gain);
-  noise.connect(lp); lp.connect(ng); ng.connect(master);
-  noise.start(now); lfo.start(now);
-  return { master, sources: [...tones, noise, lfo] };
+  // The filter opens and closes slowly, darker during the deep middle of the session.
+  filter.frequency.setValueAtTime(700, now);
+  for (let t = now + 8; t < end; t += rand(10, 18)) {
+    const p = (t - now) / total, deep = p > 0.15 && p < 0.88;
+    filter.frequency.setTargetAtTime(deep ? rand(320, 600) : rand(550, 950), t, 5);
+  }
+
+  const sources = [...tones];
+  CHORDS[0].forEach((_, v) => {
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(LEVEL[v] * 0.8, now);
+    // Each voice breathes on its own schedule: a new loudness every 7 to 16 seconds, eased in.
+    for (let t = now + rand(2, 8); t < end; t += rand(7, 16)) g.gain.setTargetAtTime(LEVEL[v] * rand(0.45, 1), t, rand(2.5, 5));
+    g.connect(filter);
+    [-1, 1].forEach((side) => {
+      const osc = ctx.createOscillator(), pan = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
+      osc.setPeriodicWave(wave);
+      osc.detune.value = side * rand(3, 7);
+      if (pan.pan) pan.pan.value = side * 0.55;
+      changes.forEach(([t, chord], i) => {
+        if (!i) osc.frequency.setValueAtTime(chord[v], t);
+        else osc.frequency.setTargetAtTime(chord[v], t + v * rand(0.5, 2.5), 4); // voices move one by one
+      });
+      osc.connect(pan); pan.connect(g); osc.start(now);
+      sources.push(osc);
+    });
+  });
+  return { master, hall, sources };
+}
+
+/*
+ * The recorded voice: every line of the script, read by Kokoro's "Michael" voice and saved as MP3 in
+ * voice/ (see tools/voice in the README). manifest.json maps each line's text to its file. Clips are
+ * fetched ahead and decoded a couple of lines ahead, then played through the same audio as the
+ * ambience. A line with no clip, or one that won't load, is read by the phone's voice instead.
+ */
+const VOICE_DIR = 'voice/', VOICE_NAME = 'Michael (recorded)';
+let voiceMap = null, voiceMapLoading = null;
+const clipCache = new Map();
+
+function loadVoiceMap() {
+  voiceMapLoading ||= fetch(VOICE_DIR + 'manifest.json')
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))))
+    .then((m) => (voiceMap = m))
+    .catch(() => { voiceMapLoading = null; return {}; }); // try again next time
+  return voiceMapLoading;
+}
+
+function clipBytes(file) {
+  if (!clipCache.has(file)) {
+    clipCache.set(file, fetch(VOICE_DIR + file)
+      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
+      .catch((e) => { clipCache.delete(file); throw e; }));
+  }
+  return clipCache.get(file);
+}
+
+// decodeAudioData takes the buffer, so decode a copy; the callback form works on older Safari too.
+const decodeClip = (ctx, bytes) => new Promise((res, rej) => ctx.decodeAudioData(bytes.slice(0), res, rej));
+
+/** Start decoding a line's clip for this session, if there is one and it isn't already under way. */
+function prepareClip(text) {
+  const file = voiceMap && voiceMap[text];
+  if (!file || !nidra.ctx || nidra.decoded.has(text) || nidra.pending.has(text)) return;
+  nidra.pending.add(text);
+  const ctx = nidra.ctx;
+  clipBytes(file).then((bytes) => decodeClip(ctx, bytes))
+    .then((buf) => nidra.decoded.set(text, buf), () => nidra.decoded.set(text, null))
+    .finally(() => nidra.pending.delete(text));
+}
+
+function playClip(text) {
+  const buf = nidra.decoded.get(text), src = nidra.ctx.createBufferSource();
+  nidra.decoded.delete(text); // decoded audio is large; decode again if the line comes round again
+  src.buffer = buf;
+  src.connect(nidra.voiceOut);
+  src.onended = () => { if (nidra.clip === src) nidra.clip = null; };
+  src.start();
+  nidra.clip = src;
+  nidra.saidAt = performance.now();
 }
 
 /** A calm English voice if the device has one (enhanced or premium voices first). */
@@ -766,12 +869,28 @@ function startNidra(min) {
   // lets iPhone cut off the voice (it is "system speech") and interrupt the ambience.
   try { if (navigator.audioSession) navigator.audioSession.type = 'auto'; } catch { /* older Safari */ }
   const plan = nidraPlan(min);
+  // Recorded voice unless its list failed to load (still loading counts: the first line waits for it).
+  const recorded = voiceMap ? Object.keys(voiceMap).length > 0 : !!voiceMapLoading;
   Object.assign(nidra, { on: true, paused: false, min, plan, date: today(), idx: 0, saying: -1, ctx: null, ui: null,
-    started: performance.now(), pausedFor: 0, pausedAt: 0, voice: nidraVoice() });
-  tickNidra(); // speak the first line straight away, inside the tap, which iPhone requires
-  const ctx = new AC();
+    started: performance.now(), pausedFor: 0, pausedAt: 0, voice: nidraVoice(), recorded,
+    clip: null, decoded: new Map(), pending: new Set(), waitIdx: -1, waitSince: 0 });
+  if (!recorded) tickNidra(); // phone voice: speak the first line inside the tap, which iPhone requires
+  const ctx = new AC(); // made and started inside the tap, so iPhone lets it play
   ctx.resume();
-  Object.assign(nidra, { ctx, amb: nidraAmbience(ctx, plan.total) });
+  const amb = nidraAmbience(ctx, plan.total), voiceOut = ctx.createGain(), send = ctx.createGain();
+  voiceOut.gain.value = 1.3;
+  voiceOut.connect(ctx.destination);
+  send.gain.value = 0.12; // a touch of the same hall on the voice
+  voiceOut.connect(send); send.connect(amb.hall);
+  Object.assign(nidra, { ctx, amb, voiceOut });
+  if (recorded) {
+    loadVoiceMap().then((map) => {
+      if (!Object.keys(map).length) { nidra.recorded = false; return; }
+      plan.lines.slice(0, 3).forEach((l) => prepareClip(l.text));
+      // Fetch the rest of the session's clips one by one (about 3 MB), so a dropped connection later doesn't matter.
+      (async () => { for (const l of plan.lines) { if (!nidra.on) break; if (map[l.text]) await clipBytes(map[l.text]).catch(() => {}); } })();
+    });
+  }
 
   const stage = h('p', { class: 'stage' }), time = h('p', { class: 'time' }), diag = h('p', { class: 'diag' });
   const pause = h('button', { type: 'button', onclick: () => (nidra.paused ? resumeNidra() : pauseNidra()) }, 'Pause');
@@ -791,21 +910,37 @@ function tickNidra() {
   if (!nidra.on) return;
   const t = Math.max(0, nidraElapsed());
   if (t >= nidra.plan.total) { endNidra(true); return; }
-  const speaking = 'speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending);
+  const phoneSpeaking = 'speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending);
+  const speaking = !!nidra.clip || phoneSpeaking;
   if (nidra.ui) {
     const s = nidra.plan.stages.find((x) => t >= x.from && t < x.to) || nidra.plan.stages[0];
     nidra.ui.stage.textContent = nidra.paused ? 'Paused' : s.name;
     nidra.ui.time.textContent = `${mmss(nidra.plan.total - t)} left`;
     // Faint status line, to tell from the phone what is and isn't playing.
-    nidra.ui.diag.textContent = `Ambience ${nidra.ctx ? nidra.ctx.state : 'starting'} · Voice ${nidra.voice ? nidra.voice.name : 'default'}${speaking ? ' · speaking' : ''}`;
+    const voice = nidra.recorded ? VOICE_NAME : nidra.voice ? nidra.voice.name : 'default';
+    nidra.ui.diag.textContent = `Ambience ${nidra.ctx ? nidra.ctx.state : 'starting'} · Voice ${voice}${speaking ? ' · speaking' : ''}`;
   }
   if (nidra.paused) return;
   // iPhone can interrupt the audio (a notification, the voice starting); pick it back up.
   if (nidra.ctx && nidra.ctx.state !== 'running' && nidra.ctx.state !== 'closed') nidra.ctx.resume().catch(() => {});
-  // A line that never reports finishing (an iPhone quirk) is dropped after 25 seconds.
-  if (speaking && performance.now() - (nidra.saidAt || 0) > 25000) { speechSynthesis.cancel(); return; }
-  const next = nidra.plan.lines[nidra.idx];
-  if (next && next.t <= t && !speaking) { nidra.saying = nidra.idx; nidra.idx++; say(next.text); }
+  // A phone-voice line that never reports finishing (an iPhone quirk) is dropped after 25 seconds.
+  if (phoneSpeaking && performance.now() - (nidra.saidAt || 0) > 25000) { speechSynthesis.cancel(); return; }
+  const { lines } = nidra.plan;
+  if (nidra.recorded) for (let i = nidra.idx; i < nidra.idx + 3 && i < lines.length; i++) prepareClip(lines[i].text);
+  const next = lines[nidra.idx];
+  if (!next || next.t > t || speaking) return;
+  if (nidra.recorded) {
+    const clip = nidra.decoded.get(next.text);
+    if (clip) { nidra.saying = nidra.idx; nidra.idx++; playClip(next.text); return; }
+    // Not decoded yet: wait up to 8 seconds for it (unless it has failed or has no clip), then use the phone voice.
+    const unavailable = clip === null || (voiceMap && !voiceMap[next.text]);
+    if (!unavailable) {
+      if (nidra.waitIdx !== nidra.idx) { nidra.waitIdx = nidra.idx; nidra.waitSince = performance.now(); }
+      if (performance.now() - nidra.waitSince < 8000) return;
+    }
+    nidra.decoded.delete(next.text);
+  }
+  nidra.saying = nidra.idx; nidra.idx++; say(next.text);
 }
 
 function pauseNidra() {
@@ -859,6 +994,28 @@ function endNidra(finished) {
   flush();
 }
 
+let testCtx = null;
+async function testVoice() {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (AC) { testCtx ||= new AC(); testCtx.resume(); } // inside the tap, so iPhone lets it play
+  const file = (await loadVoiceMap())[NIDRA_TEST];
+  if (file && testCtx) {
+    try {
+      const src = testCtx.createBufferSource();
+      src.buffer = await decodeClip(testCtx, await clipBytes(file));
+      src.connect(testCtx.destination);
+      src.start();
+      toast(`Voice: ${VOICE_NAME}`);
+      return;
+    } catch { /* fall back to the phone's voice */ }
+  }
+  if (!('speechSynthesis' in window)) { toast('This browser has no built-in voice.'); return; }
+  const v = nidraVoice();
+  speechSynthesis.cancel();
+  say(NIDRA_TEST, v);
+  toast(`Voice: ${v ? v.name : 'default'} (recorded voice unavailable)`);
+}
+
 function renderNidra(view, date) {
   const done = sessions().filter((s) => s.date === date && s.day === 'Yoga Nidra');
   let min = Number(choices()['nidra|length']) || 20;
@@ -872,16 +1029,12 @@ function renderNidra(view, date) {
           onclick: () => { min = m; remember('nidra|length', m); draw(); } }, `${m} min`))),
       h('div', { class: 'nidra-plan' }, plan.stages.map((s) =>
         h('p', {}, h('span', {}, s.name), h('span', { class: 'muted' }, `${Math.max(1, Math.round((s.to - s.from) / 60))} min`)))),
-      h('p', { class: 'muted small' }, 'Use headphones: the binaural beat needs a different tone in each ear. On iPhone, turn off Silent mode, or the voice will be muted. The screen stays on and goes dark during the session.'),
-      h('button', { type: 'button', onclick: () => {
-        const v = nidraVoice();
-        if (!('speechSynthesis' in window)) { toast('This browser has no built-in voice.'); return; }
-        speechSynthesis.cancel();
-        say('This is the voice for yoga nidra.', v);
-        toast(`Voice: ${v ? v.name : 'default'}`);
-      } }, 'Test voice'));
+      h('p', { class: 'muted small' }, 'Use headphones: the binaural beat needs a different tone in each ear. On iPhone, turn off Silent mode, or the sound will be muted. The screen stays on and goes dark during the session.'),
+      h('button', { type: 'button', onclick: testVoice }, 'Test voice'));
   };
   draw();
+  // Get the voice list and the first lines ready while the length is being chosen.
+  loadVoiceMap().then((map) => nidraPlan(min).lines.slice(0, 3).forEach((l) => map[l.text] && clipBytes(map[l.text]).catch(() => {})));
   if (done.length) {
     const last = done[done.length - 1];
     add(view, h('p', { class: 'banner' }, `Yoga Nidra logged at ${clock(last.confirmedAt)} (${last.nidra.minutes} of ${last.nidra.length} min).`));
