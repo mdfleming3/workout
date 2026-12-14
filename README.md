@@ -12,6 +12,7 @@ A mobile-first workout log for Strength A/B/C and daily mobility. Confirmed work
 ## Screens
 
 - `#/` **Today**: tabs for Strength A, B, C and Mobility. It opens on the scheduled workout (Tue = A, Thu = B, Sat = C) and on Mobility on other days (Wed = optional pickleball, Mon/Fri/Sun = rest). Each tab has its own Confirm button.
+- **Nidra** (on Today): guided Yoga Nidra for 15, 20, 30 or 45 minutes. The phone's built-in voice reads the script (settling, resolve, rotation of awareness, breath, then opposite feelings and visualization from 20 min, inner space from 30 min, two rotation rounds at 45 min, resolve, return) over a binaural ambience: a 200 Hz tone with a 10 Hz beat gliding to 6 Hz (theta) and back up to 9 Hz for the return, plus soft pink noise. Use headphones. The screen stays on and goes dark; leaving the app pauses the session. It is logged when it finishes or you end it (not if under a minute).
 - `#/days`: past sessions saved on this device.
 - `#/settings`: the Apps Script URL.
 
@@ -30,6 +31,7 @@ Confirming a tab POSTs one JSON body (as `text/plain`, so there is no CORS prefl
 
 - Strength: only checked patterns are sent ("Not programmed" ones never are). The **Strength** tab gets one row per exercise.
 - Mobility: every mobility exercise is sent with `completed` true or false. The **Mobility** tab has one row per date and one TRUE/FALSE column per exercise; `pattern` is not written. An exercise logged for the first time gets a new column. Logging the same date again updates that row, and an exercise stays TRUE once it was TRUE that day.
+- Yoga Nidra sends `"day": "Yoga Nidra"` and `"nidra": { "length": 20, "minutes": 20, "finished": true }`. The **Nidra** tab gets one row: date, length_min, minutes, finished.
 - `day` is the tab confirmed: `Strength A`, `Strength B`, `Strength C` or `Mobility`.
 - If the POST fails, the workout stays queued in `localStorage` and is retried the next time the app opens or comes back online. The `id` lets the script skip a retry that already went through.
 
@@ -47,15 +49,17 @@ Unlike Daybook, there is no token: anyone who has the `/exec` URL can append row
 
 ```javascript
 /**
- * Workout log: writes confirmed workouts to the Strength and Mobility tabs.
+ * Workout log: writes confirmed workouts to the Strength, Mobility and Nidra tabs.
  * Strength: one row per exercise. Mobility: one row per date, one TRUE/FALSE column per exercise.
+ * Nidra: one row per Yoga Nidra session.
  * The app POSTs JSON as text/plain (Apps Script cannot answer CORS preflights).
  */
 var SHEET_ID = '1DGqTt8dVcnMaBu7GG-wTQ7-U0zw8KgF52Hz53ULKGJI';
 
 var TABS = {
   Strength: ['date', 'day', 'pattern', 'exercise', 'sets', 'reps', 'weight', 'weight_basis', 'notes'],
-  Mobility: ['date'] // exercise columns are added as they are first logged
+  Mobility: ['date'], // exercise columns are added as they are first logged
+  Nidra: ['date', 'length_min', 'minutes', 'finished']
 };
 
 function doGet() {
@@ -90,9 +94,14 @@ function doPost(e) {
       st.getRange(st.getLastRow() + 1, 1, strength.length, TABS.Strength.length).setValues(strength);
     }
     var mobility = mobility_(ss, date, body.mobility || []);
+    var nidra = 0;
+    if (body.nidra) {
+      tab_(ss, 'Nidra').appendRow([date, num_(body.nidra.length), num_(body.nidra.minutes), body.nidra.finished === true]);
+      nidra = 1;
+    }
 
     if (seenKey) cache.put(seenKey, '1', 21600); // 6 hours
-    return json_({ ok: true, strength: strength.length, mobility: mobility });
+    return json_({ ok: true, strength: strength.length, mobility: mobility, nidra: nidra });
   } catch (err) {
     return json_({ ok: false, error: 'server', message: String(err && err.message || err) });
   } finally {
@@ -152,6 +161,12 @@ function tab_(ss, name) {
     sh.setFrozenRows(1);
   }
   return sh;
+}
+
+/** A number, or blank if it isn't one. */
+function num_(v) {
+  var n = Number(v);
+  return v !== '' && v !== null && isFinite(n) ? n : '';
 }
 
 /** Plain text, never a formula. */

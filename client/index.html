@@ -127,6 +127,15 @@ input[type="checkbox"] { width: 1.25rem; height: 1.25rem; margin: 0; accent-colo
 .mob-head { margin: 0 0 0.3rem; font-size: 0.8rem; font-weight: 500; color: var(--muted); }
 label.mob { display: flex; align-items: center; gap: 0.6rem; padding: 0.3rem 0; cursor: pointer; }
 label.mob.done span { text-decoration: line-through; color: var(--muted); }
+.nidra-plan { margin: 0.9rem 0 0.4rem; }
+.nidra-plan p { display: flex; justify-content: space-between; margin: 0.15rem 0; font-size: 0.92rem; }
+.nidra-screen {
+  position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 0.4rem; padding: 2rem; background: #000; color: #5f5f5f; text-align: center;
+}
+.nidra-screen .stage { font-size: 1.05rem; color: #7a7a7a; }
+.nidra-screen .time { font-size: 2.2rem; font-variant-numeric: tabular-nums; color: #4d4d4d; margin-bottom: 1.5rem; }
+.nidra-screen button { background: transparent; color: #7a7a7a; border-color: #2a2a2a; min-width: 6.5rem; }
 ul.days li { border-bottom: 1px solid var(--line); }
 ul.days summary { display: flex; gap: 0.75rem; align-items: center; padding: 0.7rem 0.25rem; cursor: pointer; list-style: none; }
 ul.days summary::-webkit-details-marker { display: none; }
@@ -477,12 +486,12 @@ function mobilityGroup(m, draft, saveDraft) {
     }));
 }
 
-/** Tabs: Strength A / B / C / Mobility. */
+/** Tabs: Strength A / B / C / Mobility / Nidra. */
 function workoutPicker(current, onPick) {
   const btn = (value, label) => h('button', { type: 'button', class: value === current ? 'on' : null, 'aria-pressed': String(value === current),
     onclick: () => onPick(value) }, label);
   return h('div', { class: 'seg', role: 'group', 'aria-label': 'Workout' },
-    btn('A', 'A'), btn('B', 'B'), btn('C', 'C'), btn('mobility', 'Mobility'));
+    btn('A', 'A'), btn('B', 'B'), btn('C', 'C'), btn('mobility', 'Mobility'), btn('nidra', 'Nidra'));
 }
 
 function renderToday(view) {
@@ -490,7 +499,7 @@ function renderToday(view) {
   const plan = SCHEDULE[parseYmd(date).getDay()];
   const draft = loadDraft(date);
   const saveDraft = () => store(K.draft, draft);
-  if (!STRENGTH[draft.workout] && draft.workout !== 'mobility') draft.workout = plan.kind === 'strength' ? plan.key : 'mobility';
+  if (!STRENGTH[draft.workout] && !['mobility', 'nidra'].includes(draft.workout)) draft.workout = plan.kind === 'strength' ? plan.key : 'mobility';
   const key = draft.workout;
   const day = STRENGTH[key] || null;
   const label = day ? day.label : 'Mobility';
@@ -498,6 +507,7 @@ function renderToday(view) {
 
   add(view, h('h1', {}, longDate(date)),
     h('div', { class: 'row picker' }, workoutPicker(key, (v) => { draft.workout = v; saveDraft(); route(); })));
+  if (key === 'nidra') { saveDraft(); renderNidra(view, date); return; }
   if (done.length) {
     add(view, h('p', { class: 'banner' },
       `${label} confirmed at ${clock(done[done.length - 1].confirmedAt)}. Confirming again logs another copy.`));
@@ -552,6 +562,304 @@ function confirmWorkout(date, key, day, label, draft) {
   flush();
 }
 
+// ------------------------------------------------------------------ yoga nidra
+
+const NIDRA_LENGTHS = [15, 20, 30, 45];
+
+const BODY_RIGHT = ['Right hand thumb', 'second finger', 'third finger', 'fourth finger', 'fifth finger', 'palm of the hand',
+  'back of the hand', 'wrist', 'lower arm', 'elbow', 'upper arm', 'shoulder', 'armpit', 'right side of the waist', 'right hip',
+  'right thigh', 'knee', 'calf', 'ankle', 'heel', 'sole of the foot', 'top of the foot', 'big toe', 'second toe', 'third toe',
+  'fourth toe', 'fifth toe'];
+const BODY_LEFT = BODY_RIGHT.map((s) => s.replace(/Right/g, 'Left').replace(/right/g, 'left'));
+BODY_LEFT[0] = 'Now the left side. Left hand thumb';
+const BODY_REST = ['Now the back. Right shoulder blade', 'left shoulder blade', 'the whole spine', 'right buttock', 'left buttock',
+  'the whole back together', 'Now the head. The top of the head', 'forehead', 'right eyebrow', 'left eyebrow',
+  'the space between the eyebrows', 'right eye', 'left eye', 'right ear', 'left ear', 'right cheek', 'left cheek', 'nose',
+  'tip of the nose', 'upper lip', 'lower lip', 'chin', 'jaw', 'throat', 'right side of the chest', 'left side of the chest',
+  'middle of the chest', 'navel', 'abdomen', 'lower abdomen', 'The whole right leg', 'the whole left leg', 'both legs together',
+  'the whole right arm', 'the whole left arm', 'both arms together', 'the whole back', 'the whole front of the body',
+  'the whole head', 'the whole body together. Be aware of the whole body.'];
+
+/**
+ * The session for a given length. Each stage gets a share of the time (w); its plain lines are spaced
+ * evenly over the first `spread` of the stage, then silence. {at, text} lines sit at a fixed point.
+ * Stages with `min` are only included in sessions at least that long.
+ */
+function nidraPlan(min) {
+  const rounds = min >= 45 ? 2 : 1;
+  const rotation = ['Now we begin the rotation of awareness. Let your attention move to each part of the body as it is named. There is no need to move. Just notice, and move on.'];
+  for (let r = 0; r < rounds; r++) {
+    if (r) rotation.push('Once more, through the whole body.');
+    rotation.push(...BODY_RIGHT, ...BODY_LEFT, ...BODY_REST);
+  }
+  const stages = [
+    { name: 'Settling', w: 10, lines: [
+      'Lie down on your back and make yourself comfortable.',
+      'Let your arms rest a little away from your body, palms facing up.',
+      'Let your feet fall gently apart.',
+      'Close your eyes. You will stay still for the rest of the practice.',
+      'Take a slow breath in, and let it go.',
+      'Again, breathe in, and breathe out, letting the body settle.',
+      'This is yoga nidra. Stay awake and listening. Simply follow the voice.',
+      'Notice the sounds far away. Let your hearing reach out to the most distant sound.',
+      'Now bring your attention to sounds closer by.',
+      'Now the sounds in this room.',
+      'Notice the body lying here, and the places where it touches the floor.',
+      'Feel the whole body becoming still. Say to yourself silently: I am aware. I am practising yoga nidra.'] },
+    { name: 'Resolve', w: 5, spread: 0.55, lines: [
+      'Now is the time to make your resolve, your sankalpa.',
+      'Choose a short, positive statement, in the present tense, about something you want for your life.',
+      'Repeat it silently, three times, with feeling.'] },
+    { name: 'Rotation of awareness', w: 25, lines: rotation },
+    { name: 'Breath', w: 14, spread: 0.35, lines: [
+      'Now become aware of the natural breath. Do not change it. Just watch it.',
+      'Feel the breath moving in and out at the nostrils.',
+      'Feel the breath in the chest, and in the belly, rising and falling.',
+      'Now count your breaths backward, silently, from twenty seven down to one. Breathing in, twenty seven. Breathing out, twenty seven. Breathing in, twenty six.',
+      'If you lose count, simply start again from twenty seven.',
+      { at: 0.95, text: 'Now let the counting go, and rest.' }] },
+    { name: 'Opposite feelings', w: 12, min: 20, lines: [
+      'Now awaken the feeling of heaviness in the body.',
+      'The whole body is heavy, sinking down into the floor.',
+      'Now awaken the feeling of lightness.',
+      'The body is so light it could float up from the floor.',
+      'Heaviness again. And now lightness.',
+      'Now awaken the feeling of warmth. Imagine warm sunshine on the whole body.',
+      'Now the feeling of cold. A cool breeze over the skin.',
+      'Let these feelings go. Return to the body lying here, still and calm.'] },
+    { name: 'Visualization', w: 12, min: 20, lines: [
+      'Bring your attention to the dark space behind your closed eyes.',
+      'Images will be named. Let each one appear as clearly as you can, and let it go.',
+      'A candle flame, steady and still.', 'A calm lake at dawn.', 'Mist rising off the water.',
+      'A full moon over the ocean.', 'A tall pine tree in the snow.', 'A field of golden wheat moving in the wind.',
+      'A path through a quiet forest.', 'Rain falling softly on a window.', 'A fire burning low in a stone fireplace.',
+      'A night sky full of stars.', 'A bird flying across a clear blue sky.', 'Waves rolling onto a sandy beach.',
+      'A lotus flower opening on still water.', 'Your own body lying here, calm and at rest.',
+      'Let the images go.'] },
+    { name: 'Inner space', w: 8, min: 30, spread: 0.1, lines: [
+      'Rest in the space behind the forehead. If thoughts come, watch them pass like clouds, and stay aware.',
+      { at: 0.5, text: 'You are aware. You are practising yoga nidra.' }] },
+    { name: 'Resolve', w: 4, spread: 0.4, lines: [
+      'Now remember your resolve, the same one you made at the beginning.',
+      'Repeat it silently, three times, with full feeling.'] },
+    { name: 'Returning', w: 7, spread: 0.92, lines: [
+      'Now begin to bring your attention back.', 'Become aware of your natural breath.',
+      'Feel the body lying on the floor.', 'Notice the sounds around you, near and far.',
+      'Remember the room you are in.', 'Begin to move your fingers and toes, slowly.',
+      'Stretch gently, in whatever way feels good.',
+      'When you are ready, roll onto your side and stay there for a few breaths.',
+      'Then slowly sit up, and open your eyes.', 'Yoga nidra is complete.'] },
+  ].filter((s) => !s.min || min >= s.min);
+
+  const total = min * 60;
+  const sumW = stages.reduce((a, s) => a + s.w, 0);
+  const lines = [];
+  let t = 0;
+  for (const s of stages) {
+    const dur = (total * s.w) / sumW;
+    s.from = t; s.to = t + dur;
+    const plain = s.lines.filter((l) => typeof l === 'string');
+    const span = dur * (s.spread || 0.95);
+    plain.forEach((text, i) => lines.push({ t: t + (i * span) / plain.length, text }));
+    s.lines.filter((l) => typeof l !== 'string').forEach((l) => lines.push({ t: t + l.at * dur, text: l.text }));
+    t += dur;
+  }
+  lines.sort((a, b) => a.t - b.t);
+  return { total, stages, lines };
+}
+
+/**
+ * Binaural ambience: a 200 Hz tone, slightly lower in the left ear and higher in the right. The
+ * difference is heard as a slow pulse: 10 Hz (alpha) at the start, gliding to 6 Hz (theta) for the
+ * deep stages, rising to 9 Hz for the return. Under it, soft pink noise that swells like slow breathing.
+ */
+function nidraAmbience(ctx, total) {
+  const now = ctx.currentTime, end = now + total;
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0, now);
+  master.gain.linearRampToValueAtTime(1, now + 10);
+  master.gain.setValueAtTime(1, Math.max(now + 10, end - 15));
+  master.gain.linearRampToValueAtTime(0, end);
+  master.connect(ctx.destination);
+
+  const CARRIER = 200, BEAT = [[0, 10], [0.15, 6], [0.88, 6], [1, 9]];
+  const merger = ctx.createChannelMerger(2);
+  merger.connect(master);
+  const tones = [-1, 1].map((sign, ch) => {
+    const osc = ctx.createOscillator(), g = ctx.createGain();
+    g.gain.value = 0.06;
+    BEAT.forEach(([f, beat], i) => {
+      const hz = CARRIER + (sign * beat) / 2;
+      if (i) osc.frequency.linearRampToValueAtTime(hz, now + f * total); else osc.frequency.setValueAtTime(hz, now);
+    });
+    osc.connect(g); g.connect(merger, 0, ch); osc.start(now);
+    return osc;
+  });
+
+  // Pink noise (Paul Kellet's filter), a different stream in each ear.
+  const len = ctx.sampleRate * 8, buf = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c);
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759; b2 = 0.969 * b2 + w * 0.153852;
+      b3 = 0.8665 * b3 + w * 0.3104856; b4 = 0.55 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.016898;
+      d[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11; b6 = w * 0.115926;
+    }
+  }
+  const noise = ctx.createBufferSource();
+  noise.buffer = buf; noise.loop = true;
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass'; lp.frequency.value = 900;
+  const ng = ctx.createGain();
+  ng.gain.value = 0.12;
+  const lfo = ctx.createOscillator(), depth = ctx.createGain();
+  lfo.frequency.value = 0.1; depth.gain.value = 0.05; // one swell every 10 seconds
+  lfo.connect(depth); depth.connect(ng.gain);
+  noise.connect(lp); lp.connect(ng); ng.connect(master);
+  noise.start(now); lfo.start(now);
+  return { master, sources: [...tones, noise, lfo] };
+}
+
+/** A calm English voice if the device has one (enhanced or premium voices first). */
+function nidraVoice() {
+  if (!('speechSynthesis' in window)) return null;
+  const en = speechSynthesis.getVoices().filter((v) => /^en([-_]|$)/i.test(v.lang));
+  const prefer = [/premium/i, /enhanced/i, /siri/i, /samantha/i, /serena/i, /karen/i, /moira/i, /natural/i,
+    /google uk english female/i, /aria/i, /jenny/i];
+  for (const re of prefer) { const v = en.find((x) => re.test(x.name)); if (v) return v; }
+  return en.find((v) => v.default) || en[0] || null;
+}
+if ('speechSynthesis' in window) speechSynthesis.getVoices(); // some browsers load voices lazily
+
+const nidra = { on: false };
+const mmss = (s) => `${Math.floor(s / 60)}:${pad(Math.floor(s % 60))}`;
+
+function nidraElapsed() { return nidra.ctx.currentTime - nidra.t0; }
+
+function say(text) {
+  if (!('speechSynthesis' in window)) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.rate = 0.82; u.pitch = 0.95;
+  if (nidra.voice) { u.voice = nidra.voice; u.lang = nidra.voice.lang; }
+  speechSynthesis.speak(u);
+}
+
+async function keepAwake() {
+  try { if (navigator.wakeLock) nidra.lock = await navigator.wakeLock.request('screen'); } catch { /* not supported */ }
+}
+
+function startNidra(min) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) { toast('This browser cannot play the ambience.'); return; }
+  // Play through the silent switch on iPhone, like a music app.
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* older Safari */ }
+  const ctx = new AC();
+  ctx.resume();
+  const plan = nidraPlan(min);
+  Object.assign(nidra, { on: true, paused: false, min, plan, ctx, date: today(), idx: 0, saying: -1,
+    t0: ctx.currentTime, voice: nidraVoice(), amb: nidraAmbience(ctx, plan.total) });
+
+  const stage = h('p', { class: 'stage' }), time = h('p', { class: 'time' });
+  const pause = h('button', { type: 'button', onclick: () => (nidra.paused ? resumeNidra() : pauseNidra()) }, 'Pause');
+  const end = h('button', { type: 'button', onclick: () => {
+    const m = Math.round(nidraElapsed() / 60);
+    if (confirm(m >= 1 ? `End now? ${m} min will be logged.` : 'End now? Under a minute, so nothing will be logged.')) endNidra(false);
+  } }, 'End');
+  nidra.ui = { stage, time, pause, root: h('div', { class: 'nidra-screen', role: 'dialog', 'aria-label': 'Yoga Nidra' },
+    stage, time, h('div', { class: 'row gap' }, pause, end)) };
+  document.body.append(nidra.ui.root);
+  keepAwake();
+  nidra.timer = setInterval(tickNidra, 250);
+  tickNidra(); // speak the first line inside the tap, which iPhone requires
+}
+
+function tickNidra() {
+  if (!nidra.on) return;
+  const t = Math.max(0, nidraElapsed());
+  if (t >= nidra.plan.total) { endNidra(true); return; }
+  const s = nidra.plan.stages.find((x) => t >= x.from && t < x.to) || nidra.plan.stages[0];
+  nidra.ui.stage.textContent = nidra.paused ? 'Paused' : s.name;
+  nidra.ui.time.textContent = `${mmss(nidra.plan.total - t)} left`;
+  if (nidra.paused) return;
+  const next = nidra.plan.lines[nidra.idx];
+  const busy = 'speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending);
+  if (next && next.t <= t && !busy) { nidra.saying = nidra.idx; nidra.idx++; say(next.text); }
+}
+
+function pauseNidra() {
+  if (!nidra.on || nidra.paused) return;
+  nidra.paused = true;
+  if ('speechSynthesis' in window) {
+    if (speechSynthesis.speaking && nidra.saying >= 0) nidra.idx = nidra.saying; // repeat the cut-off line on resume
+    speechSynthesis.cancel();
+  }
+  nidra.ctx.suspend();
+  if (nidra.lock) { nidra.lock.release().catch(() => {}); nidra.lock = null; }
+  nidra.ui.pause.textContent = 'Resume';
+  tickNidra();
+}
+
+function resumeNidra() {
+  if (!nidra.on || !nidra.paused) return;
+  nidra.paused = false;
+  nidra.ctx.resume();
+  keepAwake();
+  nidra.ui.pause.textContent = 'Pause';
+  tickNidra();
+}
+
+function endNidra(finished) {
+  if (!nidra.on) return;
+  const t = Math.min(nidraElapsed(), nidra.plan.total);
+  nidra.on = false;
+  clearInterval(nidra.timer);
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  const { ctx, amb } = nidra;
+  try {
+    amb.master.gain.cancelScheduledValues(ctx.currentTime);
+    amb.master.gain.setValueAtTime(amb.master.gain.value, ctx.currentTime);
+    amb.master.gain.linearRampToValueAtTime(0, ctx.currentTime + 1.5);
+  } catch { /* already closed */ }
+  setTimeout(() => ctx.close().catch(() => {}), 1800);
+  if (nidra.lock) { nidra.lock.release().catch(() => {}); nidra.lock = null; }
+  nidra.ui.root.remove();
+
+  const minutes = finished ? nidra.min : Math.round(t / 60);
+  if (minutes < 1) { toast('Ended. Under a minute, so nothing was logged.'); route(); return; }
+  const payload = { id: uuid(), date: nidra.date, day: 'Yoga Nidra', strength: [], mobility: [],
+    nidra: { length: nidra.min, minutes, finished } };
+  store(K.sessions, [...sessions(), { ...payload, confirmedAt: isoLocal(), sent: false }]);
+  store(K.queue, [...queue(), payload]);
+  toast(settings().url ? 'Yoga Nidra logged. Sending…' : 'Yoga Nidra logged. Add the Apps Script URL in Settings to send it.');
+  route();
+  flush();
+}
+
+function renderNidra(view, date) {
+  const done = sessions().filter((s) => s.date === date && s.day === 'Yoga Nidra');
+  let min = Number(choices()['nidra|length']) || 20;
+  if (!NIDRA_LENGTHS.includes(min)) min = 20;
+  const box = h('section', { class: 'card' });
+  const draw = () => {
+    const plan = nidraPlan(min);
+    box.replaceChildren(
+      h('div', { class: 'seg', role: 'group', 'aria-label': 'Length' }, NIDRA_LENGTHS.map((m) =>
+        h('button', { type: 'button', class: m === min ? 'on' : null, 'aria-pressed': String(m === min),
+          onclick: () => { min = m; remember('nidra|length', m); draw(); } }, `${m} min`))),
+      h('div', { class: 'nidra-plan' }, plan.stages.map((s) =>
+        h('p', {}, h('span', {}, s.name), h('span', { class: 'muted' }, `${Math.max(1, Math.round((s.to - s.from) / 60))} min`)))),
+      h('p', { class: 'muted small' }, 'Use headphones: the binaural beat needs a different tone in each ear. The screen stays on and goes dark during the session.'));
+  };
+  draw();
+  if (done.length) {
+    const last = done[done.length - 1];
+    add(view, h('p', { class: 'banner' }, `Yoga Nidra logged at ${clock(last.confirmedAt)} (${last.nidra.minutes} of ${last.nidra.length} min).`));
+  }
+  add(view, box, h('button', { class: 'primary wide', type: 'button', onclick: () => startNidra(min) }, 'Begin Yoga Nidra'));
+}
+
 // ------------------------------------------------------------------ days
 
 function renderDays(view) {
@@ -567,6 +875,7 @@ function renderDays(view) {
         `${r.exercise} — ${r.sets}×${r.reps}`, r.weight ? ` @ ${r.weight} ${r.weight_basis}` : (r.weight_basis === 'BW' ? ' · BW' : ''),
         r.notes ? h('span', { class: 'muted block small' }, r.notes) : null)),
       s.mobility.filter((m) => m.completed).map((m) => h('p', {}, h('span', { class: 'muted' }, `${m.pattern} · `), m.exercise)),
+      s.nidra ? h('p', {}, `${s.nidra.minutes} of ${s.nidra.length} min`, s.nidra.finished ? '' : h('span', { class: 'muted' }, ' · ended early')) : null,
       h('p', { class: 'muted small' }, `Confirmed ${new Date(s.confirmedAt).toLocaleString()}`)))))));
 }
 
@@ -596,7 +905,10 @@ function renderSettings(view) {
 window.addEventListener('hashchange', route);
 window.addEventListener('online', () => { refreshStatus(); flush(); });
 window.addEventListener('offline', refreshStatus);
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flush(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') flush();
+  else pauseNidra(); // the phone stops the sound when the app is hidden; pause so the session picks up where it left off
+});
 document.getElementById('status').addEventListener('click', () => {
   if (!settings().url) location.hash = '#/settings'; else flush();
 });
